@@ -518,7 +518,7 @@ export const MODULE_REGISTRY: readonly ModuleRegistryEntry[] = [
     canvasTheme: 'light',
     status: 'ready',
     missionPreviews: [
-      { id: 'M06-T1', title: '元素實測與石墨特例分類', prompt: '實測銅、硫粉與石墨的導電性及敲擊延展性並正確分類（辨識石墨非金屬導電特例）。' },
+      { id: 'M06-T1', title: '元素實測與石墨特例分類', prompt: '測試銅、硫塊和石墨的導電性與展性，再根據觀察結果分類。' },
       { id: 'M06-T2', title: '離子建構與同位素比對', prompt: '建構出正確的 Mg²⁺（12 質子、12 中子、10 電子）或 Cl⁻ 離子，並建立同位素比對快照。' },
       { id: 'M06-T3', title: '鹼金屬歸位與 H₂O 組裝', prompt: '依價電子數與水中反應劇烈度將未知元素歸位到第 1 族，並組裝出正確的水分子 H₂O 模型。' },
     ],

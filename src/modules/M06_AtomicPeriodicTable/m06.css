@@ -239,3 +239,160 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.m6-toolbar,
+.m6-guide,
+.m6-stations,
+.m6-stations button,
+.m6-log td button,
+.m6-ghost span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.m6-toolbar,
+.m6-guide {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.m6-toolbar {
+  background: white;
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+.m6-stations {
+  flex-wrap: wrap;
+}
+.m6-stations button,
+.m6-next,
+.m6-log button {
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.m6-stations button {
+  padding: 0 14px;
+  color: #425668;
+  background: #f1f5f9;
+}
+.m6-stations button[aria-pressed='true'],
+.m6-next {
+  background: #0f766e;
+  color: white;
+}
+.m6-guide {
+  padding: 4px 14px;
+  border-bottom: 1px solid #deeaec;
+  background: white;
+  color: #23535d;
+  font-weight: 600;
+}
+.m6-guide strong {
+  font-size: 18px;
+  color: #142b3d;
+}
+.m6-guide span {
+  flex: 1;
+  padding: 0 8px;
+}
+.m6-guide .m6-undo {
+  margin-left: 8px;
+}
+.m6-apparatus {
+  flex: 1;
+  min-height: 300px;
+}
+.m6-sort {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 30%);
+  gap: 10px;
+  min-height: 0;
+  flex: 1;
+}
+.m6-log {
+  border: 1px solid #d5e1e6;
+  border-radius: 16px;
+  background: white;
+  padding: 12px;
+  overflow: auto;
+}
+.m6-log h3 {
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+.m6-log small {
+  font-weight: 500;
+  color: #496476;
+  margin-left: 10px;
+}
+.m6-log table {
+  width: 100%;
+  font-size: 14px;
+  text-align: center;
+}
+.m6-log th {
+  padding: 10px 0;
+  color: #34505b;
+  background: #eff6f7;
+}
+.m6-log td {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 3px;
+}
+.m6-log tr[data-active='true'] {
+  background: #daf5ed;
+  color: #115e59;
+  font-weight: bold;
+}
+.m6-log td:first-child button {
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.m6-log button:hover {
+  background: #c6ede5;
+}
+.m6-fill {
+  margin: auto;
+  justify-content: center;
+  color: #537887;
+}
+.m6-ghost span {
+  position: fixed;
+  z-index: 45;
+  pointer-events: none;
+  transform: translate(-50%, -60%);
+  padding: 12px;
+  background: white;
+  border: 2px solid teal;
+  border-radius: 12px;
+  box-shadow: 0 6px 14px #04243422;
+}
+@media (max-width: 900px) {
+  .m6-sort {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+  }
+  .m6-stations button {
+    padding: 0 9px;
+  }
+  .m6-sort .m6-controls {
+    padding: 14px;
+  }
+}
+@media (max-width: 620px) {
+  .m6-guide span {
+    font-size: 13px;
+  }
+  .m6-stations button {
+    font-size: 13px;
+    padding: 0 8px;
+  }
+  .m6-stations svg {
+    display: none;
+  }
+  .m6-toolbar {
+    padding: 2px;
+  }
+}

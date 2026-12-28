@@ -1,3 +1,5 @@
+import { MaterialBench } from './MaterialBench';
+import { ConductivityBench } from './ConductivityBench';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -9,7 +11,7 @@ import {
   Lightbulb,
   RotateCcw,
   Sparkles,
-  Zap,
+  ListChecks,
 } from 'lucide-react';
 import {
   createDefaultPlayIntentState,
@@ -25,7 +27,6 @@ import {
   computeHgODecomposition,
   computeWaterElectrolysis,
   evaluateElementSampleClassification,
-  evaluateSampleCircuitTest,
   getElementSampleById,
   type ElementClassificationCategory,
   type M06ElementSampleId,
@@ -46,6 +47,8 @@ export interface SubExpElementClassificationObservation {
 }
 
 export interface SubExpElementClassificationProps {
+  activeWorkbench?: 'classification' | 'decomposition';
+  visible?: boolean;
   playIntent?: PlayIntentState;
   onRecordDataPoint?: (point: DataPoint) => void;
   onObservationChange?: (obs: SubExpElementClassificationObservation) => void;
@@ -53,7 +56,7 @@ export interface SubExpElementClassificationProps {
 
 interface SampleInspectionProgress {
   lusterChecked: boolean;
-  polished: boolean;
+  stretched: boolean;
   conductivityTested: boolean;
   hammered: boolean;
   guessedCategory: ElementClassificationCategory | null;
@@ -74,69 +77,51 @@ const CLASSIFICATION_OPTIONS: ReadonlyArray<{
 
 const HGO_MASS_PRESETS_G = [10.83, 21.66, 43.32] as const;
 const WATER_VOLTAGE_PRESETS_V = [0, 6, 9, 12] as const;
-
-function createInitialSampleProgress(): Record<M06ElementSampleId, SampleInspectionProgress> {
-  return {
-    copper: {
-      lusterChecked: false,
-      polished: false,
-      conductivityTested: false,
-      hammered: false,
-      guessedCategory: null,
-      isClassificationCorrect: null,
-    },
-    iron: {
-      lusterChecked: false,
-      polished: false,
-      conductivityTested: false,
-      hammered: false,
-      guessedCategory: null,
-      isClassificationCorrect: null,
-    },
-    aluminum: {
-      lusterChecked: false,
-      polished: false,
-      conductivityTested: false,
-      hammered: false,
-      guessedCategory: null,
-      isClassificationCorrect: null,
-    },
-    graphite: {
-      lusterChecked: false,
-      polished: false,
-      conductivityTested: false,
-      hammered: false,
-      guessedCategory: null,
-      isClassificationCorrect: null,
-    },
-    sulfur: {
-      lusterChecked: false,
-      polished: false,
-      conductivityTested: false,
-      hammered: false,
-      guessedCategory: null,
-      isClassificationCorrect: null,
-    },
-    silicon: {
-      lusterChecked: false,
-      polished: false,
-      conductivityTested: false,
-      hammered: false,
-      guessedCategory: null,
-      isClassificationCorrect: null,
-    },
-  };
+const stations = [
+  ['luster', '光澤', Sparkles],
+  ['circuit', '導電性', Lightbulb],
+  ['hammer', '延展性', Hammer],
+  ['classify', '元素分類', ListChecks],
+] as const;
+type Station = (typeof stations)[number][0];
+type Sample = (typeof M06_ELEMENT_SAMPLES)[number];
+const nameOf = (s: Sample) => (s.id === 'sulfur' ? '硫塊' : s.sampleFormZh);
+const shine = (s: Sample) => s.lusterLabelZh.split(/[（，]/)[0];
+const lamp = (s: Sample) =>
+  s.bulbBrightnessRatio === 0 ? '不亮' : s.bulbBrightnessRatio < 0.4 ? '微亮' : '發亮';
+const deformation = (s: Sample, stretch: boolean) =>
+  s.hammerBehavior === 'malleable' ? (stretch ? '拉長' : '變扁') : stretch ? '斷裂' : '碎裂';
+function createInitialSampleProgress() {
+  return Object.fromEntries(
+    M06_ELEMENT_SAMPLES.map(({ id }) => [
+      id,
+      {
+        lusterChecked: false,
+        conductivityTested: false,
+        hammered: false,
+        stretched: false,
+        guessedCategory: null,
+        isClassificationCorrect: null,
+      },
+    ]),
+  ) as Record<M06ElementSampleId, SampleInspectionProgress>;
 }
-
 export function SubExpElementClassification({
   playIntent = DEFAULT_PLAY_INTENT,
   onRecordDataPoint,
   onObservationChange,
+  activeWorkbench = 'classification',
+  visible = true,
 }: SubExpElementClassificationProps) {
   // 1. config
-  const [activeWorkbench, setActiveWorkbench] = useState<'classification' | 'decomposition'>(
-    'classification',
-  );
+  const [view, setView] = useState<Station>('luster');
+  const [stretch, setStretch] = useState(false);
+  const [count, setCount] = useState(0);
+  const wasDragging = useRef(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{ id: M06ElementSampleId; x: number; y: number } | null>(null);
+  const tool = view === 'hammer' ? (stretch ? 'stretch' : 'hammer') : 'luster';
+
   const [selectedSampleId, setSelectedSampleId] = useState<M06ElementSampleId>('copper');
   const [circuitClosed, setCircuitClosed] = useState<boolean>(false);
 
@@ -160,7 +145,6 @@ export function SubExpElementClassification({
   const [anodeSplintTested, setAnodeSplintTested] = useState<boolean>(false);
 
   // 3. ephemeral
-  const [hammerFlashTick, setHammerFlashTick] = useState<number>(0);
   const [recordedNotice, setRecordedNotice] = useState<string | null>(null);
 
   const prevStepRef = useRef<number>(playIntent.stepCounter);
@@ -229,11 +213,6 @@ export function SubExpElementClassification({
   const currentSample = useMemo(() => getElementSampleById(selectedSampleId), [selectedSampleId]);
   const currentProgress = sampleProgress[selectedSampleId];
 
-  const circuitResult = useMemo(
-    () => evaluateSampleCircuitTest(selectedSampleId, circuitClosed),
-    [selectedSampleId, circuitClosed],
-  );
-
   const classificationJudgment = useMemo(() => {
     if (!currentProgress.guessedCategory) return null;
     return evaluateElementSampleClassification(selectedSampleId, currentProgress.guessedCategory);
@@ -301,59 +280,29 @@ export function SubExpElementClassification({
     setRecordedNotice(null);
   };
 
-  const handleToggleLuster = () => {
-    setSampleProgress((prev) => ({
-      ...prev,
-      [selectedSampleId]: {
-        ...prev[selectedSampleId],
-        lusterChecked: true,
-        polished: !prev[selectedSampleId].polished,
-      },
-    }));
-  };
-
-  const handleToggleCircuit = () => {
-    setRecordedNotice(null);
-    if (currentProgress.hammered && currentSample.hammerBehavior !== 'malleable') {
-      setRecordedNotice('樣本已碎裂，先按復原再通電');
-      return;
-    }
-    const nextClosed = !circuitClosed;
-    setCircuitClosed(nextClosed);
-    if (nextClosed) {
-      setSampleProgress((prev) => ({
-        ...prev,
-        [selectedSampleId]: {
-          ...prev[selectedSampleId],
-          conductivityTested: true,
-        },
-      }));
-    }
-  };
-
-  const handleHammerSample = () => {
-    setRecordedNotice(null);
-    if (currentSample.hammerBehavior !== 'malleable') setCircuitClosed(false);
-    setHammerFlashTick((t) => t + 1);
-    setSampleProgress((prev) => ({
-      ...prev,
-      [selectedSampleId]: {
-        ...prev[selectedSampleId],
-        hammered: true,
-      },
-    }));
-  };
-
-  const handleRestoreSampleShape = () => {
-    setRecordedNotice(null);
-    setSampleProgress((prev) => ({
-      ...prev,
-      [selectedSampleId]: {
-        ...prev[selectedSampleId],
-        hammered: false,
-      },
-    }));
-  };
+  function updateSample(patch: Partial<SampleInspectionProgress>) {
+    setSampleProgress((prev) => ({ ...prev, [selectedSampleId]: { ...prev[selectedSampleId], ...patch } }));
+  }
+  function operate() {
+    setCount((n) => Math.min(3, n + 1));
+    updateSample(
+      tool === 'luster' ? { lusterChecked: true } : stretch ? { stretched: true } : { hammered: true },
+    );
+  }
+  function toggleCircuit() {
+    if (!circuitClosed) updateSample({ conductivityTested: true });
+    setCircuitClosed(!circuitClosed);
+  }
+  function choose(id: M06ElementSampleId) {
+    handleSelectSample(id);
+    setCount(0);
+    setShowReportDrawer(false);
+  }
+  function changeStation(next: Station) {
+    choose(selectedSampleId);
+    setView(next);
+    setStretch(false);
+  }
 
   const handleGuessCategory = (guess: ElementClassificationCategory) => {
     const judgment = evaluateElementSampleClassification(selectedSampleId, guess);
@@ -381,13 +330,13 @@ export function SubExpElementClassification({
           unit: '%',
           precision: 0,
         }),
-        延展性判定: physicalValue(currentSample.hammerBehavior === 'malleable' ? 1 : 0, {
+        展性判定: physicalValue(currentSample.hammerBehavior === 'malleable' ? 1 : 0, {
           precision: 0,
         }),
       },
       note: `${currentSample.nameZh}(${currentSample.symbol})：${currentSample.conductivityLabelZh}／${currentSample.hammerLabelZh}`,
     });
-    setRecordedNotice(`已記錄「${currentSample.nameZh}」測試數據至右側數據表`);
+    setRecordedNotice(`已記錄「${currentSample.nameZh}」測試數據`);
   };
 
   const handleRecordDecompositionToTable = () => {
@@ -411,7 +360,7 @@ export function SubExpElementClassification({
         },
         note: `氧化汞分解進度 ${Math.round(hgoResult.reactionFraction * 100)}%，總質量維持 ${hgoResult.totalMassAfterG.toFixed(3)} g`,
       });
-      setRecordedNotice('已記錄氧化汞分解數據至右側數據表');
+      setRecordedNotice('已記錄氧化汞分解數據');
       return;
     }
 
@@ -430,70 +379,83 @@ export function SubExpElementClassification({
       },
       note: `水電解電壓 ${waterVoltageV} V，H₂:O₂ 體積比 2:1`,
     });
-    setRecordedNotice('已記錄水電解產氣數據至右側數據表');
+    setRecordedNotice('已記錄水電解產氣數據');
   };
 
-  const lamp =
-    currentProgress.hammered && currentSample.hammerBehavior !== 'malleable'
-      ? '樣本碎裂'
-      : !circuitClosed
-        ? '尚未通電'
-        : !circuitResult.isConducting
-          ? '不亮'
-          : currentSample.bulbBrightnessRatio > 0.4
-            ? '明亮'
-            : '微亮';
   const solved = M06_ELEMENT_SAMPLES.filter(
     (sample) => sampleProgress[sample.id].isClassificationCorrect,
   ).length;
   const isMicroUnlocked = currentProgress.conductivityTested || currentProgress.hammered;
   const [showReportDrawer, setShowReportDrawer] = useState(false);
+  useEffect(() => {
+    setCircuitClosed(false);
+    setShowReportDrawer(false);
+    setRecordedNotice(null);
+    setDrag(null);
+  }, [activeWorkbench, visible]);
+  const stationDone = (p: SampleInspectionProgress) =>
+    view === 'luster'
+      ? p.lusterChecked
+      : view === 'circuit'
+        ? p.conductivityTested
+        : view === 'hammer'
+          ? stretch
+            ? p.stretched
+            : p.hammered
+          : p.isClassificationCorrect;
+  const hint =
+    view === 'circuit'
+      ? '拖入樣本，按開關觀察燈泡。'
+      : tool === 'luster'
+        ? '打磨後，表面會反光嗎？'
+        : stretch
+          ? '能拉成細線嗎？'
+          : '會變扁，還是碎裂？';
+  const result =
+    view === 'circuit'
+      ? circuitClosed
+        ? '燈泡' + lamp(currentSample) + (currentSample.id === 'silicon' ? '（半導體示意）' : '')
+        : ''
+      : !count
+        ? ''
+        : tool === 'luster'
+          ? shine(currentSample)
+          : currentSample.hammerBehavior === 'malleable'
+            ? stretch
+              ? '拉長變細，有延性。'
+              : '變薄變寬，有展性。'
+            : stretch
+              ? '拉伸時斷裂。'
+              : '敲擊後碎裂，呈現脆性。';
+  const swatch = (s: Sample) => (
+    <>
+      <span className="m6-swatch" style={{ backgroundColor: s.appearanceColorHex }} />
+      <b>{s.symbol}</b>
+      {nameOf(s)}
+    </>
+  );
 
   return (
     <div
       data-testid="m06-sub1-root"
       className="relative flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
     >
-      {/* 頂部精簡工具列：雙實驗檯切換 + 檢視報告抽屜 + 記錄 */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1 shadow-sm">
-        <div className="flex flex-wrap gap-1">
-          <button
-            type="button"
-            data-testid="m06-sub1-tab-classification"
-            aria-pressed={activeWorkbench === 'classification'}
-            onClick={() => {
-              setShowReportDrawer(false);
-              setActiveWorkbench('classification');
-            }}
-            className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition-colors ${
-              activeWorkbench === 'classification'
-                ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
-                : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
-            }`}
-          >
-            <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>元素分類</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="m06-sub1-tab-decomposition"
-            aria-pressed={activeWorkbench === 'decomposition'}
-            onClick={() => {
-              setShowReportDrawer(false);
-              setActiveWorkbench('decomposition');
-            }}
-            className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors ${
-              activeWorkbench === 'decomposition'
-                ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
-                : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
-            }`}
-          >
-            <Flame className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>化合物分解</span>
-          </button>
-        </div>
-
+      <div className="m6-toolbar">
+        {activeWorkbench === 'classification' && (
+          <nav className="m6-stations" aria-label="元素性質實驗">
+            {stations.map(([id, title, Icon]) => (
+              <button
+                key={id}
+                data-testid={'m06-view-' + id}
+                aria-pressed={id === view}
+                onClick={() => changeStation(id)}
+              >
+                <Icon size={18} />
+                {title}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           {recordedNotice ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900">
@@ -512,461 +474,266 @@ export function SubExpElementClassification({
                 : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
             }`}
           >
-            {activeWorkbench === 'classification' ? '觀察筆記' : '反應數據'}
+            {activeWorkbench === 'classification' ? '微觀解釋' : '反應數據'}
           </button>
 
-          <button
-            type="button"
-            data-testid={
-              activeWorkbench === 'classification' ? 'm06-btn-record-sample' : 'm06-btn-record-decomp'
-            }
-            onClick={
-              activeWorkbench === 'classification'
-                ? handleRecordSampleToTable
-                : handleRecordDecompositionToTable
-            }
-            className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-emerald-700 bg-emerald-700 px-2.5 text-xs font-bold text-white hover:bg-emerald-800"
-          >
-            <ClipboardPlus className="h-4 w-4" aria-hidden="true" />
-            <span>記錄</span>
-          </button>
+          {(activeWorkbench === 'decomposition' || view === 'classify') && (
+            <button
+              type="button"
+              data-testid={
+                activeWorkbench === 'classification' ? 'm06-btn-record-sample' : 'm06-btn-record-decomp'
+              }
+              onClick={
+                activeWorkbench === 'classification'
+                  ? handleRecordSampleToTable
+                  : handleRecordDecompositionToTable
+              }
+              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-emerald-700 bg-emerald-700 px-2.5 text-xs font-bold text-white hover:bg-emerald-800"
+            >
+              <ClipboardPlus className="h-4 w-4" aria-hidden="true" />
+              <span>記錄</span>
+            </button>
+          )}
         </div>
       </div>
 
       {activeWorkbench === 'classification' ? (
         <div className="m6-work">
-          <div className="m6-samples" aria-label="選擇樣本">
-            {M06_ELEMENT_SAMPLES.map((sample) => {
-              const isSelected = sample.id === selectedSampleId;
-              const prog = sampleProgress[sample.id];
-              const compactName = sample.id === 'sulfur' ? '硫粉' : sample.sampleFormZh;
-              return (
-                <button
-                  key={sample.id}
-                  type="button"
-                  data-testid={`m06-sample-${sample.id}`}
-                  aria-pressed={isSelected}
-                  onClick={() => handleSelectSample(sample.id)}
-                  className="m6-sample"
-                >
-                  <span className="m6-swatch" style={{ backgroundColor: sample.appearanceColorHex }} />
-                  <strong>{sample.symbol}</strong> {compactName}
-                  {prog.isClassificationCorrect === true ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-          <div className="m6-split">
-            <section className="m6-stage">
-              <h3>
-                {currentSample.sampleFormZh}{' '}
-                <span>{circuitClosed ? '觀察燈泡和樣本的變化。' : '這個樣本能讓燈泡發亮嗎？'}</span>
-              </h3>
-              <div className="flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden p-1.5">
-                <svg
-                  viewBox="0 0 420 270"
-                  preserveAspectRatio="xMidYMid meet"
-                  role="img"
-                  aria-label={`${currentSample.sampleFormZh}導電、光澤與敲擊測試實驗檯`}
-                  className="h-full w-full max-h-full select-none"
-                >
-                  {/* 電池電源 */}
-                  <g transform="translate(36, 72)">
-                    <rect
-                      x="0"
-                      y="0"
-                      width="54"
-                      height="76"
-                      rx="8"
-                      fill="#1e293b"
-                      stroke="#0f172a"
-                      strokeWidth="1.5"
-                    />
-                    <rect x="16" y="-8" width="22" height="8" rx="2" fill="#dc2626" />
-                    <text x="27" y="25" textAnchor="middle" fontSize="12" fontWeight="700" fill="#f8fafc">
-                      ＋ 3 V
-                    </text>
-                    <text x="27" y="48" textAnchor="middle" fontSize="10" fill="#cbd5e1">
-                      直流電源
-                    </text>
-                    <text x="27" y="66" textAnchor="middle" fontSize="10" fontWeight="700" fill="#fca5a5">
-                      －
-                    </text>
-                  </g>
-
-                  {/* 開關 */}
-                  <g transform="translate(120, 52)" onClick={handleToggleCircuit} className="cursor-pointer">
-                    <rect x="-10" y="-15" width="70" height="65" fill="transparent" />
-                    <circle cx="0" cy="20" r="5" fill="#334155" />
-                    <circle cx="48" cy="20" r="5" fill="#334155" />
-                    <line
-                      x1="0"
-                      y1="20"
-                      x2={circuitClosed ? 48 : 40}
-                      y2={circuitClosed ? 20 : -2}
-                      stroke={circuitClosed ? '#0f766e' : '#64748b'}
-                      strokeWidth="4"
-                      strokeLinecap="round"
-                    />
-                    <text x="24" y="40" textAnchor="middle" fontSize="11" fontWeight="700" fill="#334155">
-                      {circuitClosed ? '開關閉合' : '開關斷開'}
-                    </text>
-                  </g>
-
-                  {/* 串聯燈泡 */}
-                  <g transform="translate(245, 42)">
-                    {circuitClosed && currentSample.bulbBrightnessRatio > 0 ? (
-                      <circle
-                        cx="32"
-                        cy="30"
-                        r={24 + currentSample.bulbBrightnessRatio * 20}
-                        fill="#fde047"
-                        opacity={0.18 + currentSample.bulbBrightnessRatio * 0.45}
-                      />
-                    ) : null}
-                    <circle
-                      cx="32"
-                      cy="30"
-                      r="22"
-                      fill={
-                        circuitClosed && currentSample.bulbBrightnessRatio > 0
-                          ? currentSample.bulbBrightnessRatio > 0.4
-                            ? '#fef08a'
-                            : '#fef9c3'
-                          : '#f1f5f9'
-                      }
-                      stroke="#475569"
-                      strokeWidth="2"
-                    />
-                    {/* 燈絲 */}
-                    <path
-                      d="M 22 36 L 26 24 L 32 32 L 38 24 L 42 36"
-                      fill="none"
-                      stroke={circuitClosed && currentSample.bulbBrightnessRatio > 0 ? '#d97706' : '#94a3b8'}
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <rect x="20" y="50" width="24" height="12" rx="3" fill="#64748b" />
-                  </g>
-
-                  {/* 電路導線 */}
-                  <path
-                    d="M 63 64 L 63 58 L 95 58 L 95 72 L 120 72 M 168 72 L 255 72 M 299 72 L 388 72 L 388 186 L 296 186"
-                    fill="none"
-                    stroke={circuitClosed && circuitResult.isConducting ? '#dc2626' : '#64748b'}
-                    strokeWidth="3"
-                  />
-                  <path
-                    d="M 63 148 L 63 186 L 154 186"
-                    fill="none"
-                    stroke={circuitClosed && circuitResult.isConducting ? '#0284c7' : '#64748b'}
-                    strokeWidth="3"
-                  />
-
-                  {/* 燈泡示意與狀態標籤（置於導線下方空白處，避開灰色導線） */}
-                  <g transform="translate(296, 86)">
-                    <rect
-                      x="0"
-                      y="0"
-                      width="84"
-                      height="42"
-                      rx="8"
-                      fill="#ffffff"
-                      stroke="#cbd5e1"
-                      strokeWidth="1.2"
-                    />
-                    <text x="42" y="16" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0f172a">
-                      燈泡示意
-                    </text>
-                    <text
-                      x="42"
-                      y="33"
-                      textAnchor="middle"
-                      fontSize="12"
-                      fontWeight="800"
-                      fill={circuitClosed && currentSample.bulbBrightnessRatio > 0 ? '#b45309' : '#475569'}
-                    >
-                      {lamp}
-                    </text>
-                  </g>
-
-                  {/* 樣本放置木台與夾具 */}
-                  <rect x="136" y="206" width="178" height="22" rx="6" fill="#e2e8f0" stroke="#94a3b8" />
-                  <polygon points="154,178 175,186 154,194" fill="#0284c7" />
-                  <polygon points="296,178 275,186 296,194" fill="#dc2626" />
-
-                  {/* 樣本幾何形狀（依打磨／敲擊變化） */}
-                  <g
-                    className={currentProgress.hammered ? 'm6-strike' : undefined}
-                    key={`${selectedSampleId}-${hammerFlashTick}`}
+          {view === 'classify' ? (
+            <div className="m6-sort">
+              <section className="m6-log">
+                <h3>
+                  觀察紀錄 <small>點選樣本來分類，按「＋」可補做實驗。</small>
+                </h3>
+                <table>
+                  <thead>
+                    <tr>
+                      {['樣本', '打磨', '燈泡', '敲擊', '拉伸', '分類'].map((title) => (
+                        <th key={title}>{title}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {M06_ELEMENT_SAMPLES.map((s) => {
+                      const p = sampleProgress[s.id];
+                      const cell = (done: boolean, value: string, station: Station, pull = false) => (
+                        <td>
+                          {done ? (
+                            value
+                          ) : (
+                            <button
+                              className="m6-fill"
+                              title="補做實驗"
+                              aria-label={
+                                '補做' +
+                                nameOf(s) +
+                                (pull
+                                  ? '拉伸'
+                                  : station === 'luster'
+                                    ? '打磨'
+                                    : station === 'hammer'
+                                      ? '敲擊'
+                                      : '導電')
+                              }
+                              onClick={() => {
+                                changeStation(station);
+                                choose(s.id);
+                                setStretch(pull);
+                              }}
+                            >
+                              ＋
+                            </button>
+                          )}
+                        </td>
+                      );
+                      return (
+                        <tr key={s.id} data-active={s.id === selectedSampleId}>
+                          <td>
+                            <button
+                              data-testid={'m06-sample-' + s.id}
+                              onClick={() => choose(s.id)}
+                              aria-pressed={selectedSampleId === s.id}
+                            >
+                              {swatch(s)}
+                            </button>
+                          </td>
+                          {cell(p.lusterChecked, shine(s), 'luster')}
+                          {cell(p.conductivityTested, lamp(s), 'circuit')}
+                          {cell(p.hammered, deformation(s, false), 'hammer')}
+                          {cell(p.stretched, deformation(s, true), 'hammer', true)}
+                          <td>
+                            {p.isClassificationCorrect
+                              ? CLASSIFICATION_OPTIONS.find((o) => o.id === p.guessedCategory)?.label.split(
+                                  '（',
+                                )[0]
+                              : p.guessedCategory
+                                ? '再試'
+                                : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>
+              <aside className="m6-controls">
+                <div className="flex items-center gap-2 text-xl">{swatch(currentSample)}</div>
+                <div className="m6-heading">
+                  你覺得它是哪一類？<span>答對 {solved} / 6</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {CLASSIFICATION_OPTIONS.map((opt) => {
+                    const isPicked = currentProgress.guessedCategory === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`m06-classify-${opt.id}`}
+                        aria-pressed={isPicked}
+                        onClick={() => handleGuessCategory(opt.id)}
+                        className={`min-h-[44px] min-w-[44px] rounded-xl border px-2 text-sm font-bold ${
+                          isPicked
+                            ? 'border-slate-900 bg-slate-900 text-white'
+                            : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt.label.replace('（半導體）', '').replace('非金屬（導電特例）', '導電非金屬')}
+                      </button>
+                    );
+                  })}
+                </div>
+                {classificationJudgment ? (
+                  <span
+                    data-testid="m06-classification-feedback"
+                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-0.5 text-xs font-bold ${
+                      classificationJudgment.isCorrect
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                        : 'border-amber-300 bg-amber-50 text-amber-950'
+                    }`}
                   >
-                    {currentProgress.hammered ? (
-                      currentSample.hammerBehavior === 'malleable' ? (
-                        // 金屬敲擊後延展變寬變薄
-                        <g>
-                          <rect
-                            x="156"
-                            y="181"
-                            width="138"
-                            height="16"
-                            rx="6"
-                            fill={currentSample.appearanceColorHex}
-                            stroke="#1e293b"
-                            strokeWidth="1.5"
-                          />
-                          {currentProgress.polished || currentSample.hasMetallicLuster ? (
-                            <line
-                              x1="170"
-                              y1="186"
-                              x2="278"
-                              y2="186"
-                              stroke="#ffffff"
-                              strokeWidth="3"
-                              strokeLinecap="round"
-                              opacity="0.7"
-                            />
-                          ) : null}
-                          <text
-                            x="225"
-                            y="166"
-                            textAnchor="middle"
-                            fontSize="11"
-                            fontWeight="700"
-                            fill="#0f766e"
-                          >
-                            受敲擊延展變薄成片！
-                          </text>
-                        </g>
-                      ) : (
-                        // 非金屬／類金屬受敲擊碎裂成多塊
-                        <g>
-                          <polygon
-                            points="172,195 190,174 208,195"
-                            fill={currentSample.appearanceColorHex}
-                            stroke="#1e293b"
-                            strokeWidth="1.2"
-                          />
-                          <polygon
-                            points="210,196 226,170 245,196"
-                            fill={currentSample.appearanceColorHex}
-                            stroke="#1e293b"
-                            strokeWidth="1.2"
-                          />
-                          <polygon
-                            points="246,195 264,178 278,195"
-                            fill={currentSample.appearanceColorHex}
-                            stroke="#1e293b"
-                            strokeWidth="1.2"
-                          />
-                          <circle cx="195" cy="200" r="3" fill={currentSample.appearanceColorHex} />
-                          <circle cx="235" cy="201" r="2.5" fill={currentSample.appearanceColorHex} />
-                          <circle cx="258" cy="199" r="3" fill={currentSample.appearanceColorHex} />
-                          <text
-                            x="225"
-                            y="160"
-                            textAnchor="middle"
-                            fontSize="11"
-                            fontWeight="700"
-                            fill="#be123c"
-                          >
-                            受敲擊碎裂成塊與粉末！
-                          </text>
-                        </g>
-                      )
+                    {classificationJudgment.isCorrect ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
                     ) : (
-                      // 未敲擊原始樣本形狀
-                      <g>
-                        <rect
-                          x="174"
-                          y="168"
-                          width="102"
-                          height="34"
-                          rx={currentSample.id === 'graphite' ? 14 : 6}
-                          fill={currentSample.appearanceColorHex}
-                          stroke="#1e293b"
-                          strokeWidth="1.8"
-                        />
-                        {currentProgress.polished && currentSample.hasMetallicLuster ? (
-                          <path
-                            d="M 186 176 L 264 176"
-                            stroke="#ffffff"
-                            strokeWidth="4.5"
-                            strokeLinecap="round"
-                            opacity="0.82"
-                          />
-                        ) : currentSample.hasMetallicLuster ? (
-                          <path
-                            d="M 188 176 L 236 176"
-                            stroke="#ffffff"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            opacity="0.45"
-                          />
-                        ) : null}
-                        <text
-                          x="225"
-                          y="190"
-                          textAnchor="middle"
-                          fontSize="12"
-                          fontWeight="800"
-                          fill={currentSample.id === 'sulfur' ? '#422006' : '#fff'}
-                        >
-                          {currentSample.symbol}
-                        </text>
-                      </g>
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
                     )}
-                  </g>
-
-                  <text x="225" y="246" textAnchor="middle" fontSize="11" fill="#475569">
-                    {currentProgress.polished
-                      ? `砂紙打磨表面：${currentSample.lusterLabelZh}`
-                      : `選擇「打磨」觀察表面光澤`}
-                  </text>
-                </svg>
-              </div>
-            </section>
-            <aside className="m6-controls">
-              <div className="m6-heading">
-                測試性質
+                    <span className="leading-relaxed">{classificationJudgment.feedbackZh}</span>
+                  </span>
+                ) : null}
                 {classificationJudgment?.isCorrect && solved < 6 && (
                   <button
-                    className="min-h-11 px-3 text-sm rounded-xl bg-teal-700 text-white font-bold"
+                    className="m6-next"
                     onClick={() => {
                       const next = M06_ELEMENT_SAMPLES.find(
                         (s) => !sampleProgress[s.id].isClassificationCorrect,
                       );
-                      if (next) handleSelectSample(next.id);
+                      if (next) choose(next.id);
                     }}
                   >
-                    換下一個樣本 →
+                    下一個樣本 →
                   </button>
                 )}
-                {solved === 6 && <strong className="text-center text-teal-800">全部答對！</strong>}
-                {currentProgress.hammered && (
+                {solved === 6 && <strong className="text-teal-700">六種樣本全部答對！</strong>}
+              </aside>
+            </div>
+          ) : (
+            <>
+              <div className="m6-samples">
+                {M06_ELEMENT_SAMPLES.map((s) => (
                   <button
-                    className="m6-undo"
-                    data-testid="m06-btn-restore-sample"
-                    onClick={handleRestoreSampleShape}
+                    key={s.id}
+                    data-testid={'m06-sample-' + s.id}
+                    className="m6-sample"
+                    aria-pressed={s.id === selectedSampleId}
+                    style={{ touchAction: 'none' }}
+                    onPointerDown={(e) => {
+                      if (!e.isPrimary) return;
+                      wasDragging.current = false;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerMove={(e) => {
+                      if (
+                        e.currentTarget.hasPointerCapture(e.pointerId) &&
+                        e.buttons &&
+                        (drag || e.clientY > e.currentTarget.getBoundingClientRect().bottom)
+                      )
+                        setDrag({ id: s.id, x: e.clientX, y: e.clientY });
+                    }}
+                    onPointerUp={(e) => {
+                      wasDragging.current = !!drag;
+                      if (drag && stage.current?.contains(document.elementFromPoint(e.clientX, e.clientY)))
+                        choose(s.id);
+                      setDrag(null);
+                    }}
+                    onPointerCancel={() => setDrag(null)}
+                    onClick={(e) => {
+                      if (!e.detail || !wasDragging.current) choose(s.id);
+                      wasDragging.current = false;
+                    }}
                   >
-                    <RotateCcw size={16} />
-                    復原
+                    {swatch(s)}
+                    {stationDone(sampleProgress[s.id]) && (
+                      <CheckCircle2 className="text-teal-700" size={16} />
+                    )}
                   </button>
-                )}
+                ))}
               </div>
-              <div className="m6-tools">
-                <button
-                  type="button"
-                  data-testid="m06-btn-luster"
-                  aria-pressed={currentProgress.polished}
-                  onClick={handleToggleLuster}
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                    currentProgress.polished
-                      ? 'border-amber-500 bg-amber-50 text-amber-950'
-                      : 'border-slate-300 bg-white text-slate-800'
-                  }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>打磨</span>
-                  <small>
-                    {currentProgress.lusterChecked ? currentSample.lusterLabelZh.split('（')[0] : '觀察光澤'}
-                  </small>
-                </button>
-                <button
-                  type="button"
-                  data-testid="m06-btn-circuit"
-                  aria-pressed={circuitClosed}
-                  onClick={handleToggleCircuit}
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                    circuitClosed
-                      ? 'border-emerald-700 bg-emerald-700 text-white'
-                      : 'border-slate-300 bg-white text-slate-800'
-                  }`}
-                >
-                  <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{circuitClosed ? '斷電' : '通電'}</span>
-                  <small>
-                    {currentProgress.conductivityTested
-                      ? circuitResult.isConducting || currentSample.bulbBrightnessRatio > 0
-                        ? '能導電'
-                        : '未見導電'
-                      : '觀察燈泡'}
-                  </small>
-                </button>
-                <button
-                  type="button"
-                  data-testid="m06-btn-hammer"
-                  onClick={handleHammerSample}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 hover:bg-rose-50"
-                >
-                  <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>敲擊</span>
-                  <small>
-                    {currentProgress.hammered
-                      ? currentSample.hammerBehavior === 'malleable'
-                        ? '變扁'
-                        : '碎裂'
-                      : '觀察形變'}
-                  </small>
-                </button>
-              </div>
-              <div className="m6-heading">
-                你覺得它是哪一類？<span>答對 {solved} / 6</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {CLASSIFICATION_OPTIONS.map((opt) => {
-                  const isPicked = currentProgress.guessedCategory === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      data-testid={`m06-classify-${opt.id}`}
-                      aria-pressed={isPicked}
-                      onClick={() => handleGuessCategory(opt.id)}
-                      className={`min-h-[44px] min-w-[44px] rounded-xl border px-2 text-sm font-bold ${
-                        isPicked
-                          ? 'border-slate-900 bg-slate-900 text-white'
-                          : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                      }`}
-                    >
-                      {opt.label.replace('（半導體）', '').replace('非金屬（導電特例）', '導電非金屬')}
-                    </button>
-                  );
-                })}
-              </div>
-              {classificationJudgment ? (
-                <span
-                  data-testid="m06-classification-feedback"
-                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-0.5 text-xs font-bold ${
-                    classificationJudgment.isCorrect
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                      : 'border-amber-300 bg-amber-50 text-amber-950'
-                  }`}
-                >
-                  {classificationJudgment.isCorrect ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                  ) : (
-                    <AlertCircle className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
-                  )}
-                  <span className="leading-relaxed">{classificationJudgment.feedbackZh}</span>
-                </span>
-              ) : null}
-              {!classificationJudgment && (
-                <p className="text-sm text-slate-600">
-                  {isMicroUnlocked
-                    ? '打開「觀察筆記」，看看粒子如何排列。'
-                    : '試試上面的工具，再根據結果分類。'}
-                </p>
+              {drag && (
+                <div className="m6-ghost">
+                  {/* pointer position set on the floating specimen */}
+                  <span style={{ left: drag.x, top: drag.y }}>{swatch(getElementSampleById(drag.id))}</span>
+                </div>
               )}
-            </aside>
-          </div>
-          {/* 浮動摺疊抽屜：實測總表與微觀解釋 */}
+              <div className="m6-stage m6-apparatus" ref={stage}>
+                <div className="m6-guide">
+                  <strong>{nameOf(currentSample)}</strong>
+                  <span role="status">{result || hint}</span>
+                  {view === 'hammer' && (
+                    <div className="m6-stations">
+                      {[false, true].map((pull) => (
+                        <button
+                          key={String(pull)}
+                          data-testid={pull ? 'm06-stretch-mode' : 'm06-strike-mode'}
+                          aria-pressed={stretch === pull}
+                          onClick={() => {
+                            setCount(0);
+                            setStretch(pull);
+                          }}
+                        >
+                          {pull ? '拉伸' : '敲擊'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {view !== 'circuit' && (
+                    <button
+                      data-testid="m06-btn-restore-sample"
+                      className="m6-undo"
+                      onClick={() => setCount(0)}
+                    >
+                      <RotateCcw size={16} />
+                      換新樣本
+                    </button>
+                  )}
+                </div>
+                <div className="flex-1 min-h-0 relative">
+                  {view === 'circuit' ? (
+                    <ConductivityBench
+                      sample={currentSample}
+                      closed={circuitClosed}
+                      onToggle={toggleCircuit}
+                    />
+                  ) : (
+                    <MaterialBench mode={tool} sample={currentSample} count={count} onAct={operate} />
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
           {showReportDrawer ? (
             <div className="absolute right-3 top-0 z-20 max-h-[82%] w-[min(94%,460px)] overflow-y-auto rounded-2xl border border-slate-300 bg-white/95 p-3 shadow-xl backdrop-blur">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-sm font-bold text-slate-900">實測報告與六元素總覽</span>
+                <span className="text-sm font-bold text-slate-900">{nameOf(currentSample)}的粒子結構</span>
                 <button
                   type="button"
                   onClick={() => setShowReportDrawer(false)}
@@ -1193,55 +960,6 @@ export function SubExpElementClassification({
                   完成導電或敲擊實測後解鎖微觀解釋。
                 </div>
               )}
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-600">
-                    <th className="py-1 pr-2">樣本</th>
-                    <th className="py-1 px-1">導電</th>
-                    <th className="py-1 px-1">敲擊</th>
-                    <th className="py-1 pl-1">歸類</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {M06_ELEMENT_SAMPLES.map((s) => {
-                    const p = sampleProgress[s.id];
-                    return (
-                      <tr key={s.id} className="border-b border-slate-100 last:border-0">
-                        <td className="py-1 pr-2 font-semibold text-slate-900">
-                          {s.nameZh} ({s.symbol})
-                        </td>
-                        <td className="py-1 px-1 text-slate-700">
-                          {p.conductivityTested
-                            ? s.conductsElectricity
-                              ? '可導電'
-                              : s.conductivityLevel === 'semiconductor'
-                                ? '微弱'
-                                : '不導電'
-                            : '—'}
-                        </td>
-                        <td className="py-1 px-1 text-slate-700">
-                          {p.hammered ? (s.hammerBehavior === 'malleable' ? '延展' : '碎裂') : '—'}
-                        </td>
-                        <td className="py-1 pl-1 font-semibold">
-                          {p.isClassificationCorrect ? (
-                            <span className="text-emerald-700">
-                              {s.isConductiveNonmetalException
-                                ? '非金屬特例'
-                                : s.expectedCategory === 'metal'
-                                  ? '金屬'
-                                  : s.expectedCategory === 'metalloid'
-                                    ? '類金屬'
-                                    : '非金屬'}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">待判定</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
             </div>
           ) : null}
         </div>

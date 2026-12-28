@@ -1,15 +1,6 @@
 import './m06.css';
 import { type ReactNode, useMemo, useState } from 'react';
-import {
-  Atom,
-  FlaskConical,
-  Gauge,
-  Grid2x2,
-  Pause,
-  Play,
-  RotateCcw,
-  StepForward,
-} from 'lucide-react';
+import { Atom, Flame, FlaskConical, Gauge, Grid2x2, Pause, Play, RotateCcw, StepForward } from 'lucide-react';
 import {
   createDefaultPlayIntentState,
   type DataPoint,
@@ -17,20 +8,15 @@ import {
   type PlaybackSpeed,
   type SimulationMode,
 } from '../../types/simulation';
-import {
-  SubExpAtomBuilder,
-  type SubExpAtomBuilderObservation,
-} from './SubExpAtomBuilder';
+import { SubExpAtomBuilder, type SubExpAtomBuilderObservation } from './SubExpAtomBuilder';
 import {
   SubExpElementClassification,
   type SubExpElementClassificationObservation,
 } from './SubExpElementClassification';
-import {
-  SubExpPeriodicMolecules,
-  type SubExpPeriodicMoleculesObservation,
-} from './SubExpPeriodicMolecules';
+import { SubExpPeriodicMolecules, type SubExpPeriodicMoleculesObservation } from './SubExpPeriodicMolecules';
 
 export type M06SubExperimentId =
+  | 'sub4_decomposition'
   | 'sub1_element_classification'
   | 'sub2_atom_builder'
   | 'sub3_periodic_molecules';
@@ -50,15 +36,11 @@ export interface M06ModuleProps {
   /** 記錄數據點至共用的 DataTable / LivePlotter */
   onRecordDataPoint?: (point: DataPoint) => void;
   /** 回報子實驗 1 元素與化合物觀察狀態 */
-  onClassificationObservationChange?: (
-    obs: SubExpElementClassificationObservation,
-  ) => void;
+  onClassificationObservationChange?: (obs: SubExpElementClassificationObservation) => void;
   /** 回報子實驗 2 原子與離子建構觀察狀態 */
   onAtomBuilderObservationChange?: (obs: SubExpAtomBuilderObservation) => void;
   /** 回報子實驗 3 週期表與分子觀察狀態 */
-  onPeriodicMoleculesObservationChange?: (
-    obs: SubExpPeriodicMoleculesObservation,
-  ) => void;
+  onPeriodicMoleculesObservationChange?: (obs: SubExpPeriodicMoleculesObservation) => void;
   /** 選用之外部自訂子實驗 3 插槽（未提供時渲染內建 SubExpPeriodicMolecules） */
   subExp3Slot?: ReactNode;
 }
@@ -72,23 +54,30 @@ interface SubExpTabMeta {
 const SUB_EXPERIMENT_TABS: readonly SubExpTabMeta[] = [
   {
     id: 'sub1_element_classification',
-      title: '元素與化合物',
-    subtitle: '光澤、導電燈泡與敲擊延展（含石墨特例）；氧化汞加熱分解與水電解 2:1',
+    title: '元素性質',
+    subtitle: '打磨、通電、敲擊與拉伸，依觀察結果分類',
+  },
+  {
+    id: 'sub4_decomposition',
+    title: '化合物分解',
+    subtitle: '電解水或加熱氧化汞，觀察生成物',
   },
   {
     id: 'sub2_atom_builder',
-      title: '組裝原子',
+    title: '組裝原子',
     subtitle: '質子／中子／電子拖曳與 2-8-8-2 殼層、原子序 Z／質量數 A／淨電荷與同位素比對',
   },
   {
     id: 'sub3_periodic_molecules',
-      title: '週期表與分子',
+    title: '週期表與分子',
     subtitle: '重理解同族規律不強求死背、鹼金屬水中活性比較與常見分子／晶格拼裝',
   },
 ] as const;
 
 function renderTabIcon(id: M06SubExperimentId) {
   switch (id) {
+    case 'sub4_decomposition':
+      return <Flame size={16} />;
     case 'sub1_element_classification':
       return <FlaskConical className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
     case 'sub2_atom_builder':
@@ -111,8 +100,7 @@ export function M06Module({
   onPeriodicMoleculesObservationChange,
   subExp3Slot,
 }: M06ModuleProps) {
-  const [internalSubExp, setInternalSubExp] =
-    useState<M06SubExperimentId>(initialSubExperiment);
+  const [internalSubExp, setInternalSubExp] = useState<M06SubExperimentId>(initialSubExperiment);
   const [internalPlayIntent, setInternalPlayIntent] = useState<PlayIntentState>(() =>
     createDefaultPlayIntentState(1),
   );
@@ -145,11 +133,7 @@ export function M06Module({
     >
       {/* 精簡單行子實驗分頁列（對齊 M07 單行 44px 標頭） */}
       <header className="shrink-0 border-b border-slate-200 bg-slate-50/90 px-2.5 py-1.5">
-        <nav
-          role="tablist"
-          aria-label="M06 子實驗切換"
-          className="grid grid-cols-3 gap-1"
-        >
+        <nav role="tablist" aria-label="M06 子實驗切換" className="grid grid-cols-2 sm:grid-cols-4 gap-1">
           {SUB_EXPERIMENT_TABS.map((tab) => {
             const isActive = currentSubExp === tab.id;
             return (
@@ -157,7 +141,9 @@ export function M06Module({
                 key={tab.id}
                 type="button"
                 role="tab"
-                data-testid={`m06-subtab-${tab.id}`}
+                data-testid={
+                  tab.id === 'sub4_decomposition' ? 'm06-sub1-tab-decomposition' : `m06-subtab-${tab.id}`
+                }
                 aria-selected={isActive}
                 title={tab.subtitle}
                 onClick={() => handleSelectSubExp(tab.id)}
@@ -168,9 +154,7 @@ export function M06Module({
                 }`}
               >
                 {renderTabIcon(tab.id)}
-                <span className="truncate">
-                  {tab.title}
-                </span>
+                <span className="truncate">{tab.title}</span>
               </button>
             );
           })}
@@ -184,13 +168,25 @@ export function M06Module({
         data-canvas-theme="light"
         className="bg-slate-50 flex flex-1 min-h-0 flex-col overflow-hidden p-1.5"
       >
-        {currentSubExp === 'sub1_element_classification' ? (
+        <div
+          className={
+            currentSubExp === 'sub1_element_classification' || currentSubExp === 'sub4_decomposition'
+              ? 'flex flex-1 min-h-0'
+              : 'hidden'
+          }
+        >
           <SubExpElementClassification
+            activeWorkbench={currentSubExp === 'sub4_decomposition' ? 'decomposition' : 'classification'}
+            visible={
+              currentSubExp === 'sub1_element_classification' || currentSubExp === 'sub4_decomposition'
+            }
             playIntent={effectivePlayIntent}
             onRecordDataPoint={onRecordDataPoint}
             onObservationChange={onClassificationObservationChange}
           />
-        ) : currentSubExp === 'sub2_atom_builder' ? (
+        </div>
+        {currentSubExp === 'sub1_element_classification' ||
+        currentSubExp === 'sub4_decomposition' ? null : currentSubExp === 'sub2_atom_builder' ? (
           <SubExpAtomBuilder
             mode={mode}
             resetCounter={effectivePlayIntent.resetCounter}

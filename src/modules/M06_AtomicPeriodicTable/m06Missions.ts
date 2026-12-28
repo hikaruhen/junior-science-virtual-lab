@@ -56,7 +56,7 @@ export interface M06MissionSpec extends MissionDefinition<M06MissionRuntimeState
 
 export const REQUIRED_T1_SAMPLES: ReadonlyArray<{ id: M06ElementSampleId; label: string }> = [
   { id: 'copper', label: '銅片' },
-  { id: 'sulfur', label: '硫粉' },
+  { id: 'sulfur', label: '硫塊' },
   { id: 'graphite', label: '石墨碳棒' },
 ] as const;
 

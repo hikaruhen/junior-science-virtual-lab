@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  M06Module,
-  type M06SubExperimentId,
-} from '../M06_AtomicPeriodicTable/M06Module';
+import { M06Module, type M06SubExperimentId } from '../M06_AtomicPeriodicTable/M06Module';
 import { MissionPanel as M06MissionPanel } from '../M06_AtomicPeriodicTable/MissionPanel';
 import {
   createInitialM06MissionState,
@@ -18,6 +15,7 @@ const SUB_IDS: readonly M06SubExperimentId[] = [
   'sub1_element_classification',
   'sub2_atom_builder',
   'sub3_periodic_molecules',
+  'sub4_decomposition',
 ];
 
 export default function M06Entry({
@@ -49,50 +47,39 @@ export default function M06Entry({
     }
   }, [resetCounter]);
 
-  const decomposing = activeSubExp === 'sub1_element_classification' && missionState.elementObs?.activeWorkbench === 'decomposition';
+  const decomposing = activeSubExp === 'sub4_decomposition';
   useEffect(() => {
     if (!decomposing) onSetPlaying?.(false);
   }, [decomposing, onSetPlaying]);
 
   useEffect(() => {
     const idx = SUB_IDS.indexOf(activeSubExp) + 1;
-    onSubExperimentChange?.(idx > 0 ? idx : 1, decomposing ? "m06-decomposition" : activeSubExp);
+    onSubExperimentChange?.(idx > 0 ? idx : 1, decomposing ? 'm06-decomposition' : activeSubExp);
   }, [activeSubExp, decomposing, onSubExperimentChange]);
 
-  const handleElementObs = useCallback(
-    (obs: SubExpElementClassificationObservation) => {
-      setMissionState((prev) => {
-        const mergeUnique = <T extends string>(a: readonly T[], b: readonly T[]): T[] =>
-          Array.from(new Set([...a, ...b]));
-        return {
-          ...prev,
-          elementObs: obs,
-          t1ConductivityTestedIds: mergeUnique(
-            prev.t1ConductivityTestedIds,
-            obs.testedConductivityIds,
-          ),
-          t1HammerTestedIds: mergeUnique(prev.t1HammerTestedIds, obs.testedHammerIds),
-          t1CorrectClassificationIds: mergeUnique(
-            prev.t1CorrectClassificationIds,
-            obs.correctClassificationIds,
-          ),
-          t1GraphiteExceptionIdentified:
-            prev.t1GraphiteExceptionIdentified || obs.graphiteExceptionIdentified,
-        };
-      });
-    },
-    [],
-  );
+  const handleElementObs = useCallback((obs: SubExpElementClassificationObservation) => {
+    setMissionState((prev) => {
+      const mergeUnique = <T extends string>(a: readonly T[], b: readonly T[]): T[] =>
+        Array.from(new Set([...a, ...b]));
+      return {
+        ...prev,
+        elementObs: obs,
+        t1ConductivityTestedIds: mergeUnique(prev.t1ConductivityTestedIds, obs.testedConductivityIds),
+        t1HammerTestedIds: mergeUnique(prev.t1HammerTestedIds, obs.testedHammerIds),
+        t1CorrectClassificationIds: mergeUnique(
+          prev.t1CorrectClassificationIds,
+          obs.correctClassificationIds,
+        ),
+        t1GraphiteExceptionIdentified: prev.t1GraphiteExceptionIdentified || obs.graphiteExceptionIdentified,
+      };
+    });
+  }, []);
 
   const handleAtomObs = useCallback((obs: SubExpAtomBuilderObservation) => {
     const exactMg2Plus =
-      obs.composition.protons === 12 &&
-      obs.composition.neutrons === 12 &&
-      obs.composition.electrons === 10;
+      obs.composition.protons === 12 && obs.composition.neutrons === 12 && obs.composition.electrons === 10;
     const validClMinus =
-      obs.composition.protons === 17 &&
-      obs.composition.electrons === 18 &&
-      obs.composition.neutrons >= 17;
+      obs.composition.protons === 17 && obs.composition.electrons === 18 && obs.composition.neutrons >= 17;
     setMissionState((prev) => ({
       ...prev,
       atomObs: obs,
@@ -102,21 +89,15 @@ export default function M06Entry({
     }));
   }, []);
 
-  const handlePeriodicObs = useCallback(
-    (obs: SubExpPeriodicMoleculesObservation) => {
-      setMissionState((prev) => ({
-        ...prev,
-        periodicObs: obs,
-        t3TestedAlkaliMetals: Array.from(
-          new Set([...prev.t3TestedAlkaliMetals, ...obs.testedAlkaliMetals]),
-        ),
-        t3UnknownElementAssignedGroup: obs.unknownElementAssignedGroup,
-        t3H2OAssembled:
-          prev.t3H2OAssembled || obs.completedMoleculeTargets.includes('H2O'),
-      }));
-    },
-    [],
-  );
+  const handlePeriodicObs = useCallback((obs: SubExpPeriodicMoleculesObservation) => {
+    setMissionState((prev) => ({
+      ...prev,
+      periodicObs: obs,
+      t3TestedAlkaliMetals: Array.from(new Set([...prev.t3TestedAlkaliMetals, ...obs.testedAlkaliMetals])),
+      t3UnknownElementAssignedGroup: obs.unknownElementAssignedGroup,
+      t3H2OAssembled: prev.t3H2OAssembled || obs.completedMoleculeTargets.includes('H2O'),
+    }));
+  }, []);
 
   return (
     <>
