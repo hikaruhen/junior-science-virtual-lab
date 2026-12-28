@@ -1,28 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  Atom,
-  BookmarkCheck,
-  CheckCircle2,
-  ClipboardPlus,
-  History,
-  Minus,
-  Plus,
-  RotateCcw,
-  Sparkles,
-} from 'lucide-react';
-import {
-  physicalUnmodeled,
-  physicalValue,
-  type DataPoint,
-  type SimulationMode,
-} from '../../types/simulation';
+import { History, Minus, Plus, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { AtomHistory } from './AtomHistory';
+import { physicalValue, type DataPoint, type SimulationMode } from '../../types/simulation';
 import {
   analyzeAtom,
   compareIsotopes,
   computeShellElectronPositions,
   evaluateAtomIonChallenge,
-  getAtomStabilityHintZh,
   type AtomComposition,
   type AtomIonChallengeTarget,
 } from './m06Engine';
@@ -66,10 +50,10 @@ const MAX_ELECTRONS = 20;
 
 const SVG_SIZE = 380;
 const CENTER = SVG_SIZE / 2;
-const SHELL_RADII: readonly [number, number, number, number] = [62, 92, 122, 152];
-const NUCLEUS_DROP_RADIUS = 76;
-const SHELL_DROP_MIN_RADIUS = 30;
-const SHELL_DROP_MAX_RADIUS = 176;
+const SHELL_RADII: readonly [number, number, number, number] = [92, 116, 140, 164];
+const NUCLEUS_DROP_RADIUS = 78;
+const SHELL_DROP_MIN_RADIUS = 76;
+const SHELL_DROP_MAX_RADIUS = 180;
 
 const PRESET_ATOMS: readonly PresetAtomSpec[] = [
   { id: 'H', label: 'H (氫)', comp: { protons: 1, neutrons: 0, electrons: 1 } },
@@ -92,10 +76,11 @@ interface NucleonPos {
   kind: 'proton' | 'neutron';
   x: number;
   y: number;
+  radius: number;
 }
 
 /**
- * 將質子與中子交錯排列於原子核中心（黃金角度螺旋緊密堆積）
+ * 將質子與中子交錯排列於原子核中心（格狀示意，避免粒子互相遮蔽）
  */
 function buildNucleusLayout(protons: number, neutrons: number): NucleonPos[] {
   const total = protons + neutrons;
@@ -114,17 +99,17 @@ function buildNucleusLayout(protons: number, neutrons: number): NucleonPos[] {
     }
   }
 
-  const goldenAngle = 2.399963229728653;
+  const cols = Math.ceil(Math.sqrt(total));
+  const rows = Math.ceil(total / cols);
+  const spacing = Math.min(42, 104 / Math.max(1, cols - 0.45));
   return items.map((kind, i) => {
-    if (i === 0) {
-      return { kind, x: CENTER, y: CENTER };
-    }
-    const r = Math.min(28, 5.2 * Math.sqrt(i));
-    const theta = i * goldenAngle;
+    const row = Math.floor(i / cols);
+    const colsThisRow = Math.min(cols, total - row * cols);
     return {
       kind,
-      x: CENTER + r * Math.cos(theta),
-      y: CENTER + r * Math.sin(theta),
+      x: CENTER + ((i % cols) - (colsThisRow - 1) / 2) * spacing,
+      y: CENTER + (row - (rows - 1) / 2) * spacing,
+      radius: spacing * 0.48,
     };
   });
 }
@@ -159,7 +144,12 @@ export function SubExpAtomBuilder({
   // 挑戰與科學史說明切換
   const [activeChallengeId, setActiveChallengeId] = useState<string>('mg2plus');
   const [completedChallengeIds, setCompletedChallengeIds] = useState<string[]>([]);
-  const [showHistoryCard, setShowHistoryCard] = useState<boolean>(false);
+  const [showHistoryCard, setShowHistoryCard] = useState(false);
+  const [whole, setWhole] = useState(false);
+  useEffect(() => {
+    if (!protons || !electrons) setWhole(false);
+  }, [protons, electrons]);
+  const dragOrigin = useRef<{ x: number; y: number } | null>(null);
 
   // 3. ephemeral 拖曳狀態與提示
   const [dragSession, setDragSession] = useState<DragSession | null>(null);
@@ -188,15 +178,11 @@ export function SubExpAtomBuilder({
   );
 
   const analysis = useMemo(() => analyzeAtom(composition), [composition]);
-  const stabilityHint = useMemo(() => getAtomStabilityHintZh(analysis), [analysis]);
 
   const isotopeComparison = useMemo(() => {
     if (!snapshotA || !snapshotB) return null;
     return compareIsotopes(snapshotA, snapshotB);
   }, [snapshotA, snapshotB]);
-
-  const snapshotAAnalysis = useMemo(() => (snapshotA ? analyzeAtom(snapshotA) : null), [snapshotA]);
-  const snapshotBAnalysis = useMemo(() => (snapshotB ? analyzeAtom(snapshotB) : null), [snapshotB]);
 
   const currentChallenge = useMemo(
     () => BUILD_CHALLENGES.find((c) => c.id === activeChallengeId) ?? BUILD_CHALLENGES[0],
@@ -265,11 +251,15 @@ export function SubExpAtomBuilder({
     const resolveZone = (clientX: number, clientY: number): 'nucleus' | 'shells' | 'remove' | null => {
       const { insideSvg, distanceFromCenter } = getPointerSvgDistance(clientX, clientY);
       if (dragSession.source === 'atom') {
-        return !insideSvg || distanceFromCenter > SHELL_DROP_MAX_RADIUS ? 'remove' : null;
+        return !insideSvg ||
+          distanceFromCenter > Math.min(SHELL_DROP_MAX_RADIUS, svgRef.current!.viewBox.baseVal.width / 2)
+          ? 'remove'
+          : null;
       }
       if (!insideSvg) return null;
       if (dragSession.kind === 'electron') {
-        return distanceFromCenter >= SHELL_DROP_MIN_RADIUS && distanceFromCenter <= SHELL_DROP_MAX_RADIUS
+        return distanceFromCenter >= SHELL_DROP_MIN_RADIUS &&
+          distanceFromCenter <= Math.min(SHELL_DROP_MAX_RADIUS, svgRef.current!.viewBox.baseVal.width / 2)
           ? 'shells'
           : null;
       }
@@ -283,8 +273,12 @@ export function SubExpAtomBuilder({
 
     const handlePointerUp = (e: PointerEvent) => {
       const zone = resolveZone(e.clientX, e.clientY);
+      const tap =
+        dragOrigin.current &&
+        Math.hypot(e.clientX - dragOrigin.current.x, e.clientY - dragOrigin.current.y) < 6;
       if (dragSession.source === 'tray') {
         if (
+          tap ||
           (dragSession.kind === 'electron' && zone === 'shells') ||
           ((dragSession.kind === 'proton' || dragSession.kind === 'neutron') && zone === 'nucleus')
         ) {
@@ -312,6 +306,8 @@ export function SubExpAtomBuilder({
   }, [dragSession, adjustParticle, getPointerSvgDistance]);
 
   const startTrayDrag = (kind: ParticleKind) => (e: React.PointerEvent) => {
+    setWhole(false);
+    dragOrigin.current = { x: e.clientX, y: e.clientY };
     e.preventDefault();
     setDragSession({
       kind,
@@ -338,8 +334,6 @@ export function SubExpAtomBuilder({
     const padded = analysis.electronDistribution?.paddedShells ?? [0, 0, 0, 0];
     return computeShellElectronPositions(padded, CENTER, CENTER, SHELL_RADII);
   }, [analysis.electronDistribution]);
-
-  const unmodeledScaleNote = useMemo(() => physicalUnmodeled('原子核與電子殼層半徑採示意放大比例繪製'), []);
 
   const applyPreset = (comp: AtomComposition) => {
     setProtons(comp.protons);
@@ -368,7 +362,7 @@ export function SubExpAtomBuilder({
       note: `${analysis.element?.nameZh ?? ''} (${analysis.ionNotation ?? ''}) · 電子層 [${analysis.electronDistribution?.shells.join('-') ?? '0'}]`,
     });
     setRecordedNotice(
-      `已記錄 ${analysis.ionNotation} (Z=${analysis.atomicNumber}, A=${analysis.massNumber}) 至右側數據表`,
+      `已記錄 ${analysis.ionNotation} (Z=${analysis.atomicNumber}, A=${analysis.massNumber}) 至數據表`,
     );
   };
 
@@ -379,662 +373,511 @@ export function SubExpAtomBuilder({
 
   const [openDrawer, setOpenDrawer] = useState<'challenge' | 'isotope' | null>(null);
 
+  const particles: [ParticleKind, string, number, number, string, string][] = [
+    ['proton', '質子', protons, MAX_PROTONS, '#bd432c', '+'],
+    ['neutron', '中子', neutrons, MAX_NEUTRONS, '#53677d', '0'],
+    ['electron', '電子', electrons, MAX_ELECTRONS, '#0875bd', '−'],
+  ];
+  const shellCounts = analysis.electronDistribution?.shells ?? [];
+  const field = shellCounts.length <= 2 ? 146 : shellCounts.length === 3 ? 166 : 190;
+  const atomValid = analysis.atomicNumber !== null;
+  const charge = analysis.netCharge;
+  const draggingNucleus = dragSession?.source === 'tray' && dragSession.kind !== 'electron';
+  const draggingShells = dragSession?.source === 'tray' && dragSession.kind === 'electron';
+  const hint = draggingNucleus
+    ? '放進中央的原子核'
+    : draggingShells
+      ? '放進核外的電子層'
+      : dragSession
+        ? '拖到模型外就能移除'
+        : '點 ＋／− 或拖入粒子，觀察原子的變化。';
+  function pinLabel(comp: AtomComposition | null) {
+    if (!comp) return '還沒釘選';
+    const a = analyzeAtom(comp);
+    return a.element?.nameZh + '-' + a.massNumber + ' · ' + comp.neutrons + ' 中子';
+  }
   return (
     <div
       data-testid="m06-sub2-root"
-      className="relative flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden"
+      className="m6a flex min-h-0 flex-1 flex-col gap-2 overflow-auto text-slate-900"
     >
-      {/* 拖曳中的浮動粒子幽靈指標 */}
-      {dragSession ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed z-50 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-xs font-extrabold text-white shadow-lg"
-          style={{
-            left: dragSession.clientX,
-            top: dragSession.clientY,
-            backgroundColor:
-              dragSession.kind === 'proton'
-                ? '#ea580c'
-                : dragSession.kind === 'neutron'
-                  ? '#64748b'
-                  : '#0284c7',
+      <style>{atomStyles}</style>
+      {showHistoryCard ? (
+        <AtomHistory
+          onBack={() => {
+            setShowHistoryCard(false);
+            setWhole(false);
           }}
-        >
-          {dragSession.kind === 'proton' ? 'p⁺' : dragSession.kind === 'neutron' ? 'n⁰' : 'e⁻'}
-        </div>
-      ) : null}
-      <div className="m6-work">
-        <div className="m6-presets">
-          <div className="flex flex-wrap items-center gap-1">
-            {visiblePresets.map((preset) => (
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {visiblePresets.map(({ id, label, comp }) => (
               <button
-                key={preset.id}
-                type="button"
-                data-testid={`m06-preset-${preset.id}`}
+                key={id}
+                data-testid={'m06-preset-' + id}
+                className="m6a-action"
+                title={label}
                 aria-pressed={
-                  protons === preset.comp.protons &&
-                  neutrons === preset.comp.neutrons &&
-                  electrons === preset.comp.electrons
+                  protons === comp.protons && neutrons === comp.neutrons && electrons === comp.electrons
                 }
-                onClick={() => applyPreset(preset.comp)}
-                className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-300 bg-slate-50 px-2 text-xs font-bold text-slate-800 hover:border-teal-600 hover:bg-teal-50"
+                onClick={() => applyPreset(comp)}
               >
-                {preset.label}
+                {label.split(' ')[0]}
               </button>
             ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-1">
             <button
-              type="button"
+              className="m6a-action ml-auto"
               data-testid="m06-toggle-history"
-              aria-expanded={showHistoryCard}
-              onClick={() => setShowHistoryCard((prev) => !prev)}
-              className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                showHistoryCard
-                  ? 'border-sky-700 bg-sky-700 text-white'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-              }`}
+              onClick={() => setShowHistoryCard(true)}
             >
-              <History className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>探索史</span>
+              <History size={17} />
+              原子模型史
             </button>
             <button
-              type="button"
+              className="m6a-action"
               data-testid="m06-atom-reset-c12"
-              onClick={() => applyPreset({ protons: 6, neutrons: 6, electrons: 6 })}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+              aria-label="還原碳-12"
+              title="還原碳-12"
+              onClick={() => applyPreset(PRESET_ATOMS[1].comp)}
             >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>¹²C</span>
+              <RotateCcw size={17} />
             </button>
             <button
-              type="button"
+              className="m6a-action"
               data-testid="m06-atom-record-btn"
-              disabled={analysis.state.kind !== 'value'}
+              disabled={!atomValid}
               onClick={handleRecordToTable}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-emerald-700 bg-emerald-700 px-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-40"
             >
-              <ClipboardPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>記錄</span>
+              {recordedNotice ? '已記錄' : '記錄'}
             </button>
           </div>
-        </div>
-        <div className="m6-split">
-          <section className="m6-stage relative">
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <div
-                data-testid="m06-nuclide-card"
-                className="flex items-center gap-1 rounded-xl border-2 border-slate-900 bg-white px-2.5 py-0.5 font-mono"
-              >
-                <div className="flex flex-col items-end text-sm font-extrabold leading-none text-slate-700">
-                  <span data-testid="m06-display-mass-number">{analysis.massNumber ?? '—'}</span>
-                  <span className="mt-1" data-testid="m06-display-atomic-number">
-                    {analysis.atomicNumber ?? '—'}
-                  </span>
-                </div>
-                <span data-testid="m06-display-symbol" className="text-3xl font-extrabold text-slate-900">
-                  {analysis.element?.symbol ?? '?'}
-                </span>
-                {analysis.netCharge !== null && analysis.netCharge !== 0 ? (
-                  <span
-                    data-testid="m06-display-charge-sup"
-                    className={`self-start text-sm font-extrabold ${analysis.netCharge > 0 ? 'text-orange-700' : 'text-sky-700'}`}
-                  >
-                    {formatChargeSuperscript(analysis.netCharge)}
-                  </span>
-                ) : null}
-              </div>
 
-              <span className="text-base sm:text-lg font-extrabold text-slate-900">
-                {analysis.element ? `${analysis.element.nameZh} (${analysis.element.nameEn})` : '無效原子'}
-              </span>
-              <span className="font-mono text-sm sm:text-base font-extrabold text-teal-800">
-                殼層{' '}
-                {analysis.electronDistribution
-                  ? analysis.electronDistribution.shells.length > 0
-                    ? analysis.electronDistribution.shells.join('-')
-                    : '0'
-                  : '—'}
-              </span>
-              <span
-                data-testid="m06-net-charge-value"
-                className={`font-mono text-sm sm:text-base font-extrabold ${
-                  analysis.netCharge === null
-                    ? 'text-slate-500'
-                    : analysis.netCharge === 0
-                      ? 'text-emerald-700'
-                      : analysis.netCharge > 0
-                        ? 'text-orange-700'
-                        : 'text-sky-700'
-                }`}
-              >
-                {analysis.netCharge === 0 ? '電中性' : '電荷'}{' '}
-                {analysis.netCharge === 0
-                  ? ''
-                  : analysis.netCharge !== null
-                    ? formatSignedCharge(analysis.netCharge)
-                    : '—'}
-              </span>
-            </div>
-            {analysis.state.kind === 'invalid' ? (
-              <div
-                data-testid="m06-atom-invalid-banner"
-                className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-950"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <AlertTriangle className="h-4 w-4 text-rose-700" aria-hidden="true" />
-                  {analysis.state.reason}
-                </span>
+          <div className="m6a-body">
+            <section className="m6-stage relative">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 p-2">
                 <button
-                  type="button"
-                  onClick={() => setProtons(1)}
-                  className="min-h-[44px] min-w-[44px] rounded-lg border border-rose-400 bg-white px-3 font-bold text-rose-900"
+                  className="m6a-action"
+                  data-testid="m06-toggle-scale"
+                  disabled={!atomValid || !electrons}
+                  aria-pressed={whole}
+                  onClick={() => setWhole(!whole)}
                 >
-                  放回 1 顆質子 (H)
+                  {whole ? (
+                    <>
+                      <ZoomIn size={17} />
+                      放大組裝
+                    </>
+                  ) : (
+                    <>
+                      <ZoomOut size={17} />
+                      看原子全貌
+                    </>
+                  )}
                 </button>
+                <span className="text-sm font-bold text-slate-600">
+                  {whole ? '原子與核的大小' : '粒子放大示意 · 非實際比例'}
+                </span>
               </div>
-            ) : null}
 
-            {/* 超大同心圓 2-8-8-2 原子建構盤 SVG */}
-            <div className="flex flex-1 min-h-0 w-full items-center justify-center overflow-hidden p-2">
-              <svg
-                ref={svgRef}
-                viewBox={electrons > 18 ? '0 0 380 380' : electrons > 10 ? '48 48 284 284' : '74 74 232 232'}
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label="2-8-8-2 同心圓原子核與電子殼層建構盤"
-                className="h-full w-full max-h-full select-none touch-none"
-              >
-                {/* 電子殼層寬帶互動區（>= 44×44 px，避免細小透明圓互搶事件） */}
-                {electrons > 0 ? (
-                  <circle
-                    data-testid="m06-shell-hit-zone"
-                    cx={CENTER}
-                    cy={CENTER}
-                    r="107"
-                    fill="none"
-                    stroke="transparent"
-                    strokeWidth="100"
-                    onPointerDown={startAtomDrag('electron')}
-                    className="cursor-grab active:cursor-grabbing"
-                  />
-                ) : null}
-
-                {/* 電子殼層拖曳目標高亮 */}
-                {dragSession?.source === 'tray' && dragSession.kind === 'electron' ? (
-                  <circle
-                    cx={CENTER}
-                    cy={CENTER}
-                    r={electrons > 18 ? 164 : electrons > 10 ? 132 : 104}
-                    fill={dragHoverZone === 'shells' ? 'rgba(2, 132, 199, 0.10)' : 'rgba(2, 132, 199, 0.04)'}
-                    stroke="#0284c7"
-                    strokeWidth={dragHoverZone === 'shells' ? 3 : 1.5}
-                    strokeDasharray="6 4"
-                    className="pointer-events-none"
-                  />
-                ) : null}
-
-                {/* 2-8-8-2 同心圓軌道 */}
-                {SHELL_RADII.map((radius, idx) => {
-                  const countInShell = analysis.electronDistribution?.paddedShells[idx] ?? 0;
-                  const isActiveShell = countInShell > 0;
-                  if (!isActiveShell && idx !== 0) return null;
-                  const isOuterActive =
-                    analysis.electronDistribution !== null &&
-                    idx === analysis.electronDistribution.shells.length - 1;
-                  return (
-                    <g key={`shell-${idx}`} className="pointer-events-none">
-                      <circle
-                        cx={CENTER}
-                        cy={CENTER}
-                        r={radius}
-                        fill="none"
-                        stroke={
-                          isOuterActive && analysis.isStableOctet
-                            ? '#059669'
-                            : isActiveShell
-                              ? '#0284c7'
-                              : '#cbd5e1'
-                        }
-                        strokeWidth={isOuterActive ? 2.2 : 1.4}
-                        strokeDasharray={isActiveShell ? undefined : '5 5'}
-                      />
-                    </g>
-                  );
-                })}
-
-                {/* 共同原子核點擊／拖曳區（>= 44×44 CSS px，取代 12×12px 個別粒子熱區） */}
-                <circle
-                  data-testid="m06-nucleus-hit-zone"
-                  cx={CENTER}
-                  cy={CENTER}
-                  r={dragSession?.source === 'tray' && dragSession.kind !== 'electron' ? 54 : 44}
-                  fill={
-                    dragSession?.source === 'tray' && dragSession.kind !== 'electron'
-                      ? dragHoverZone === 'nucleus'
-                        ? 'rgba(234, 88, 12, 0.18)'
-                        : 'rgba(234, 88, 12, 0.08)'
-                      : 'rgba(241, 245, 249, 0.85)'
-                  }
-                  stroke={
-                    dragSession?.source === 'tray' && dragSession.kind !== 'electron' ? '#ea580c' : '#94a3b8'
-                  }
-                  strokeWidth={dragHoverZone === 'nucleus' ? 2.5 : 1.2}
-                  strokeDasharray="4 3"
-                  onPointerDown={
-                    protons > 0
-                      ? startAtomDrag('proton')
-                      : neutrons > 0
-                        ? startAtomDrag('neutron')
-                        : undefined
-                  }
-                  className={protons > 0 || neutrons > 0 ? 'cursor-grab active:cursor-grabbing' : ''}
-                />
-
-                {/* 原子核質子與中子（純視覺渲染，事件由共同原子核點擊區與右側按鈕處理） */}
-                {nucleonPositions.map((nuc, idx) => (
-                  <g key={`nuc-${idx}`} className="pointer-events-none">
-                    <circle
-                      cx={nuc.x}
-                      cy={nuc.y}
-                      r="6.2"
-                      fill={nuc.kind === 'proton' ? '#ea580c' : '#64748b'}
-                      stroke="#ffffff"
-                      strokeWidth="1.2"
-                    />
-                    {nuc.kind === 'proton' ? (
-                      <text
-                        x={nuc.x}
-                        y={nuc.y + 2.8}
-                        textAnchor="middle"
-                        fontSize="8"
-                        fontWeight="800"
-                        fill="#ffffff"
-                      >
-                        +
-                      </text>
-                    ) : null}
-                  </g>
-                ))}
-
-                {/* 殼層電子（純視覺渲染，事件由殼層寬帶區與右側按鈕處理） */}
-                {shellElectrons.map((el) => (
-                  <g key={`el-${el.shellIndex}-${el.electronIndexInShell}`} className="pointer-events-none">
-                    <circle cx={el.x} cy={el.y} r="7.5" fill="#0284c7" stroke="#ffffff" strokeWidth="1.5" />
-                    <text
-                      x={el.x}
-                      y={el.y + 3}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fontWeight="800"
-                      fill="#ffffff"
+              <div className="relative min-h-[210px] flex-1">
+                {whole ? (
+                  <button className="absolute inset-0 h-full w-full" aria-label="放大原子核" onClick={() => setWhole(false)}>
+                    <svg
+                      viewBox="0 0 520 350"
+                      className="h-full w-full"
+                      role="img"
+                      aria-label="原子核小到無法按比例看見，虛線圈標示核的位置"
                     >
-                      −
-                    </text>
-                  </g>
-                ))}
-
-                {/* 中央空白提示 */}
-                {protons === 0 && neutrons === 0 ? (
-                  <text
-                    x={CENTER}
-                    y={CENTER + 4}
-                    textAnchor="middle"
-                    fontSize="11"
-                    fontWeight="700"
-                    fill="#b91c1c"
-                    className="pointer-events-none"
-                  >
-                    拖曳質子到此
-                  </text>
-                ) : null}
-              </svg>
-            </div>
-            <div className="flex justify-center pb-2">
-              <span
-                data-testid="m06-stability-hint"
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                  stabilityHint.isOctetOrFullOuterShell
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                    : 'border-amber-300 bg-amber-50 text-amber-950'
-                }`}
-              >
-                <Atom className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{stabilityHint.stabilityTitleZh}</span>
-              </span>
-            </div>
-            {/* 浮動抽屜：科學史 / 建構挑戰 / 同位素比對 */}
-            {showHistoryCard ? (
-              <div className="absolute right-3 top-14 z-20 w-[min(94%,460px)] rounded-2xl border border-sky-300 bg-white/95 p-3 text-xs text-slate-800 shadow-xl backdrop-blur">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="font-bold text-sky-950">原子探索史</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowHistoryCard(false)}
-                    className="min-h-[44px] min-w-[44px] rounded-lg border border-slate-300 bg-slate-50 px-3 font-bold"
-                  >
-                    收合
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-2">
-                    <div className="font-bold text-sky-900">湯姆森發現電子</div>
-                    <p className="mt-0.5 leading-relaxed">陰極射線實驗證實原子內含帶負電電子。</p>
-                  </div>
-                  <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-2">
-                    <div className="font-bold text-sky-900">拉塞福發現原子核</div>
-                    <p className="mt-0.5 leading-relaxed">α 粒子撞金箔證實正電與質量集中於極小原子核。</p>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-          </section>
-          <aside className="m6-controls m6-builder">
-            <h3 className="font-bold">拖曳粒子，或按 ＋／－</h3>
-            <div className="grid gap-2">
-              {/* 質子 */}
-              <div className="flex items-center justify-between gap-1.5 rounded-xl border border-orange-200 bg-orange-50/80 px-2 py-1 shadow-sm">
-                <button
-                  type="button"
-                  data-testid="m06-drag-proton"
-                  onPointerDown={startTrayDrag('proton')}
-                  className="flex min-h-[44px] min-w-[44px] cursor-grab items-center gap-1.5 rounded-xl border border-orange-300 bg-white px-2.5 text-sm font-bold text-slate-900 shadow-sm touch-none active:cursor-grabbing"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-600 text-[11px] font-extrabold text-white">
-                    p⁺
-                  </span>
-                  <span>質子</span>
-                </button>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-testid="m06-proton-minus"
-                    aria-label="移除質子"
-                    disabled={protons <= 0}
-                    onClick={() => adjustParticle('proton', -1)}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 disabled:opacity-40"
-                  >
-                    <Minus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <span
-                    data-testid="m06-proton-count"
-                    className="w-7 text-center font-mono text-base font-extrabold text-slate-900 tabular-nums"
-                  >
-                    {protons}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="m06-proton-plus"
-                    aria-label="增加質子"
-                    disabled={protons >= MAX_PROTONS}
-                    onClick={() => adjustParticle('proton', 1)}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 disabled:opacity-40"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              {/* 中子 */}
-              <div className="flex items-center justify-between gap-1.5 rounded-xl border border-slate-300 bg-slate-100/80 px-2 py-1 shadow-sm">
-                <button
-                  type="button"
-                  data-testid="m06-drag-neutron"
-                  onPointerDown={startTrayDrag('neutron')}
-                  className="flex min-h-[44px] min-w-[44px] cursor-grab items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-bold text-slate-900 shadow-sm touch-none active:cursor-grabbing"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-600 text-[11px] font-extrabold text-white">
-                    n⁰
-                  </span>
-                  <span>中子</span>
-                </button>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-testid="m06-neutron-minus"
-                    aria-label="移除中子"
-                    disabled={neutrons <= 0}
-                    onClick={() => adjustParticle('neutron', -1)}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 disabled:opacity-40"
-                  >
-                    <Minus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <span
-                    data-testid="m06-neutron-count"
-                    className="w-7 text-center font-mono text-base font-extrabold text-slate-900 tabular-nums"
-                  >
-                    {neutrons}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="m06-neutron-plus"
-                    aria-label="增加中子"
-                    disabled={neutrons >= MAX_NEUTRONS}
-                    onClick={() => adjustParticle('neutron', 1)}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 disabled:opacity-40"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              {/* 電子 */}
-              <div className="flex items-center justify-between gap-1.5 rounded-xl border border-sky-200 bg-sky-50/80 px-2 py-1 shadow-sm">
-                <button
-                  type="button"
-                  data-testid="m06-drag-electron"
-                  onPointerDown={startTrayDrag('electron')}
-                  className="flex min-h-[44px] min-w-[44px] cursor-grab items-center gap-1.5 rounded-xl border border-sky-300 bg-white px-2.5 text-sm font-bold text-slate-900 shadow-sm touch-none active:cursor-grabbing"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-600 text-[11px] font-extrabold text-white">
-                    e⁻
-                  </span>
-                  <span>電子</span>
-                </button>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-testid="m06-electron-minus"
-                    aria-label="移除電子"
-                    disabled={electrons <= 0}
-                    onClick={() => adjustParticle('electron', -1)}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 disabled:opacity-40"
-                  >
-                    <Minus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <span
-                    data-testid="m06-electron-count"
-                    className="w-7 text-center font-mono text-base font-extrabold text-slate-900 tabular-nums"
-                  >
-                    {electrons}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="m06-electron-plus"
-                    aria-label="增加電子"
-                    disabled={electrons >= MAX_ELECTRONS}
-                    onClick={() => adjustParticle('electron', 1)}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-900 disabled:opacity-40"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-              <span className="sr-only">
-                {unmodeledScaleNote.display}
-                {recordedNotice}
-              </span>
-            </div>
-            <div className="flex gap-1 justify-center">
-              <button
-                type="button"
-                data-testid="m06-atom-challenge-tab"
-                aria-expanded={openDrawer === 'challenge'}
-                onClick={() => setOpenDrawer((v) => (v === 'challenge' ? null : 'challenge'))}
-                className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                  openDrawer === 'challenge'
-                    ? 'border-teal-700 bg-teal-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  挑戰 {completedChallengeIds.length}/{BUILD_CHALLENGES.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                data-testid="m06-atom-compare-tab"
-                aria-expanded={openDrawer === 'isotope'}
-                onClick={() => setOpenDrawer((v) => (v === 'isotope' ? null : 'isotope'))}
-                className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                  openDrawer === 'isotope'
-                    ? 'border-teal-700 bg-teal-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                }`}
-              >
-                <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>同位素比對</span>
-              </button>
-            </div>
-            {!openDrawer && (
-              <div className="m6-values" aria-live="polite">
-                <div>
-                  原子序 <b>{analysis.atomicNumber ?? '—'}</b>
-                  <small>質子數</small>
-                </div>
-                <div>
-                  質量數 <b>{analysis.massNumber ?? '—'}</b>
-                  <small>質子＋中子</small>
-                </div>
-                <div>
-                  淨電荷 <b>{analysis.netCharge === null ? '—' : formatSignedCharge(analysis.netCharge)}</b>
-                  <small>質子－電子</small>
-                </div>
-              </div>
-            )}
-            {openDrawer === 'challenge' ? (
-              <div className="m6-extra">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">
-                    建構挑戰 ({completedChallengeIds.length}/{BUILD_CHALLENGES.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setOpenDrawer(null)}
-                    className="min-h-[44px] min-w-[44px] rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs font-bold"
-                  >
-                    收合
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {BUILD_CHALLENGES.map((ch) => {
-                    const done = completedChallengeIds.includes(ch.id);
-                    const selected = ch.id === activeChallengeId;
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        data-testid={`m06-challenge-${ch.id}`}
-                        aria-pressed={selected}
-                        onClick={() => setActiveChallengeId(ch.id)}
-                        className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                          selected
-                            ? 'border-teal-700 bg-teal-700 text-white'
-                            : done
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                              : 'border-slate-300 bg-white text-slate-800'
-                        }`}
+                      <defs>
+                        <radialGradient id="m6a-cloud">
+                          <stop stopColor="#0f75b8" stopOpacity=".55" />
+                          <stop offset=".62" stopColor="#339bd5" stopOpacity=".29" />
+                          <stop offset="1" stopColor="#9edcf7" stopOpacity=".04" />
+                        </radialGradient>
+                      </defs>
+                      <circle
+                        cx="260"
+                        cy="175"
+                        r="160"
+                        fill="url(#m6a-cloud)"
+                        stroke="#76b5ce"
+                        strokeDasharray="4 5"
+                      />
+                      <circle cx="260" cy="175" r=".005" fill="#b83218" />
+                      <circle
+                        cx="260"
+                        cy="175"
+                        r="13"
+                        fill="none"
+                        stroke="#b83218"
+                        strokeWidth="2"
+                        strokeDasharray="4 3"
+                      />
+                      <path d="M270 165 344 93 H479" fill="none" stroke="#9f321c" strokeWidth="2" />
+                      <text x="347" y="83" fontSize="20" fontWeight="bold" fill="#9f321c">
+                        原子核的位置
+                      </text>
+                      <text
+                        x="260"
+                        y="278"
+                        textAnchor="middle"
+                        fontSize="19"
+                        fontWeight="bold"
+                        fill="#15527d"
                       >
-                        {done ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : null}
-                        <span>{ch.titleZh}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div
-                  data-testid="m06-challenge-feedback"
-                  className={`mt-2 rounded-xl border px-2.5 py-1.5 text-xs font-semibold ${
-                    challengeCheck.isCompleted
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                      : 'border-slate-200 bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  {challengeCheck.feedbackZh}
-                </div>
+                        電子分布範圍示意
+                      </text>
+                    </svg>
+                  </button>
+                ) : (
+                  <svg
+                    ref={svgRef}
+                    viewBox={[CENTER - field, CENTER - field, field * 2, field * 2].join(' ')}
+                    className="absolute inset-0 h-full w-full select-none"
+                    aria-label="原子組裝模型"
+                    style={{ touchAction: 'none' }}
+                  >
+                    <defs>
+                      {particles.map(([kind, , , , color]) => (
+                        <radialGradient key={kind} id={'m6a-' + kind} cx=".35" cy=".27" r=".77">
+                          <stop stopColor={color} />
+                          <stop offset=".72" stopColor={color} />
+                          <stop offset="1" stopColor={color} stopOpacity=".78" />
+                        </radialGradient>
+                      ))}
+                    </defs>
+                    <circle
+                      cx="190"
+                      cy="190"
+                      r={field - 5}
+                      fill={draggingShells ? '#dff2ff' : 'transparent'}
+                      stroke={dragHoverZone === 'shells' ? '#0875bd' : 'none'}
+                      strokeWidth="3"
+                      data-testid="m06-shell-hit-zone"
+                      style={{ cursor: electrons ? 'grab' : 'default' }}
+                      onPointerDown={electrons ? startAtomDrag('electron') : undefined}
+                    />
+                    {SHELL_RADII.map((r, i) =>
+                      shellCounts[i] || (draggingShells && r < field - 10) ? (
+                        <circle
+                          key={r}
+                          cx="190"
+                          cy="190"
+                          r={r}
+                          fill="none"
+                          stroke={shellCounts[i] ? '#7aa9c8' : '#a6c9df'}
+                          strokeWidth="1.6"
+                          pointerEvents="none"
+                        />
+                      ) : null,
+                    )}
+                    <circle
+                      cx="190"
+                      cy="190"
+                      r="76"
+                      fill={draggingNucleus ? '#ffedd5' : '#eff4f7'}
+                      stroke={dragHoverZone === 'nucleus' ? '#ca4a24' : '#c6d7df'}
+                      strokeWidth="2"
+                    />
+                    {nucleonPositions.map(({ x, y, kind, radius }, i) => (
+                      <g key={i} pointerEvents="none">
+                        <circle cx={x} cy={y} r={radius} fill={'url(#m6a-' + kind + ')'} />
+                        <text
+                          x={x}
+                          y={y}
+                          dy=".35em"
+                          textAnchor="middle"
+                          fontSize={radius * 1.32}
+                          fill="white"
+                          fontWeight="bold"
+                        >
+                          {kind === 'proton' ? '+' : '0'}
+                        </text>
+                      </g>
+                    ))}
+                    <circle
+                      data-testid="m06-nucleus-hit-zone"
+                      cx="190"
+                      cy="190"
+                      r="76"
+                      fill="transparent"
+                      style={{ cursor: 'grab' }}
+                      onPointerDown={(e) => {
+                        const matrix = svgRef.current?.getScreenCTM();
+                        if (!matrix || !nucleonPositions.length) return;
+                        const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+                        const dist = (n: NucleonPos) => Math.hypot(n.x - p.x, n.y - p.y);
+                        const nearest = nucleonPositions.reduce((a, b) => (dist(a) < dist(b) ? a : b));
+                        startAtomDrag(nearest.kind)(e);
+                      }}
+                    />
+                    {shellElectrons.map(({ x, y }, i) => (
+                      <g key={i} pointerEvents="none">
+                        <circle cx={x} cy={y} r="11" fill="url(#m6a-electron)" />
+                        <path
+                          d={'M' + (x - 5) + ' ' + y + 'h10'}
+                          stroke="white"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                        />
+                      </g>
+                    ))}
+                  </svg>
+                )}
+                {!whole && atomValid && electrons > 0 && (
+                  <button className="m6a-mini" aria-label="查看原子核的大小" onClick={() => setWhole(true)}>
+                    <svg viewBox="0 0 90 90" className="h-16 w-16">
+                      <circle cx="45" cy="45" r="41" fill="#dbeffb" stroke="#71a9c5" strokeDasharray="3 3" />
+                      <circle cx="45" cy="45" r="4" fill="none" stroke="#bb482c" strokeWidth="2" />
+                      <path d="M49 41 72 18" fill="none" stroke="#bb482c" strokeWidth="2" />
+                    </svg>
+                    原子全貌
+                  </button>
+                )}
               </div>
-            ) : null}
-
-            {openDrawer === 'isotope' ? (
-              <div className="m6-extra">
-                <p className="mb-2 text-sm font-bold">釘選 A，改變粒子數，再釘選 B。</p>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="m06-pin-snapshot-a"
-                    disabled={analysis.state.kind !== 'value'}
-                    onClick={() => setSnapshotA({ ...composition })}
-                    className="min-h-[44px] flex-1 rounded-xl border border-teal-700 bg-white text-xs font-bold text-teal-800 disabled:opacity-40"
-                  >
-                    釘選快照 A
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="m06-pin-snapshot-b"
-                    disabled={analysis.state.kind !== 'value'}
-                    onClick={() => setSnapshotB({ ...composition })}
-                    className="min-h-[44px] flex-1 rounded-xl border border-sky-700 bg-white text-xs font-bold text-sky-800 disabled:opacity-40"
-                  >
-                    釘選快照 B
-                  </button>
-                </div>
-                {isotopeComparison ? (
-                  <div
-                    data-testid="m06-isotope-result"
-                    className={`mt-2 rounded-xl border p-2 text-xs ${isotopeComparison.areIsotopes ? 'border-emerald-300 bg-emerald-50 text-emerald-950' : 'border-slate-200 bg-slate-50 text-slate-800'}`}
-                  >
-                    <div className="font-bold">
-                      {isotopeComparison.areIsotopes
-                        ? '互為同位素！'
-                        : isotopeComparison.isSameNuclide
-                          ? '同一核種'
-                          : isotopeComparison.isIsobar
-                            ? '同量素'
-                            : '不同元素'}
+              <div className="shrink-0 px-3 py-2 text-center text-sm font-medium text-slate-700">
+                {whole ? (
+                  <>
+                    <strong className="text-teal-800">原子直徑約為核的 1 萬至 10 萬倍。</strong>
+                    虛線圈只標出核的位置，按比例幾乎看不見。
+                  </>
+                ) : (
+                  <>
+                    <div data-testid="m06-stability-hint" className="font-bold text-teal-800">
+                      {atomValid
+                        ? '各層電子數　' +
+                          (shellCounts.length ? shellCounts.join(' · ') : '0') +
+                          (analysis.isStableOctet ? '　與稀有氣體的電子排列相同' : '')
+                        : '請先加入質子'}
                     </div>
-                    <p className="mt-0.5">{isotopeComparison.reasonZh}</p>
+                    {hint}
+                  </>
+                )}
+              </div>
+            </section>
+            <aside className="m6a-panel flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+              <div
+                className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3"
+                data-testid="m06-nuclide-card"
+              >
+                <div className="flex items-center text-lg font-bold leading-tight">
+                  <div className="mr-1 grid text-right tabular-nums">
+                    <span data-testid="m06-display-mass-number">{analysis.massNumber ?? '—'}</span>
+                    <span data-testid="m06-display-atomic-number">{analysis.atomicNumber ?? '—'}</span>
                   </div>
-                ) : null}
-                <div className="mt-2 grid grid-cols-2 gap-1.5 text-xs">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-1.5">
-                    <div className="font-bold text-slate-700">快照 A</div>
-                    {snapshotA && snapshotAAnalysis?.element ? (
-                      <div className="font-mono text-slate-900">
-                        {snapshotAAnalysis.massNumber}
-                        {snapshotAAnalysis.ionNotation} (p={snapshotA.protons}, n={snapshotA.neutrons})
-                      </div>
-                    ) : (
-                      <div className="text-slate-400">尚未釘選</div>
-                    )}
+                  <span className="text-4xl" data-testid="m06-display-symbol">
+                    {analysis.element?.symbol ?? '?'}
+                  </span>
+                  <span className="self-start" data-testid="m06-display-charge-sup">
+                    {formatChargeSuperscript(charge ?? 0)}
+                  </span>
+                </div>
+                {atomValid ? (
+                  <div className="text-right">
+                    <strong className="text-xl">
+                      {analysis.element?.nameZh}-{analysis.massNumber}
+                    </strong>
+                    <div className="text-sm">
+                      {!electrons
+                        ? '裸露原子核'
+                        : charge === 0
+                          ? '中性原子'
+                          : charge! > 0
+                            ? '陽離子'
+                            : '陰離子'}
+                    </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-1.5">
-                    <div className="font-bold text-slate-700">快照 B</div>
-                    {snapshotB && snapshotBAnalysis?.element ? (
-                      <div className="font-mono text-slate-900">
-                        {snapshotBAnalysis.massNumber}
-                        {snapshotBAnalysis.ionNotation} (p={snapshotB.protons}, n={snapshotB.neutrons})
-                      </div>
-                    ) : (
-                      <div className="text-slate-400">尚未釘選</div>
-                    )}
+                ) : (
+                  <span data-testid="m06-atom-invalid-banner">至少需要一個質子</span>
+                )}
+              </div>
+              <div className="space-y-1">
+                {particles.map(([kind, label, n, max, color, sign]) => (
+                  <div key={kind} className="flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      data-testid={'m06-drag-' + kind}
+                      aria-label={'拖入' + label}
+                      className="flex min-h-[44px] min-w-[44px] flex-1 cursor-grab touch-none select-none items-center gap-2 font-bold"
+                      onPointerDown={startTrayDrag(kind)}
+                      onClick={(e) => {
+                        if (e.detail === 0) adjustParticle(kind, 1);
+                      }}
+                    >
+                      <span
+                        className="grid h-9 w-9 place-items-center rounded-full text-xl text-white"
+                        style={{ background: color }}
+                      >
+                        {sign}
+                      </span>
+                      {label}
+                    </button>
+                    <button
+                      aria-label={'減少' + label}
+                      data-testid={'m06-' + kind + '-minus'}
+                      disabled={n === 0}
+                      className="m6a-action"
+                      onClick={() => adjustParticle(kind, -1)}
+                    >
+                      <Minus size={18} />
+                    </button>
+                    <span
+                      className="w-11 text-center text-2xl font-bold tabular-nums"
+                      style={{ color }}
+                      data-testid={'m06-' + kind + '-count'}
+                    >
+                      {n}
+                    </span>
+                    <button
+                      aria-label={'增加' + label}
+                      data-testid={'m06-' + kind + '-plus'}
+                      disabled={n === max}
+                      className="m6a-action"
+                      onClick={() => adjustParticle(kind, 1)}
+                    >
+                      <Plus size={18} />
+                    </button>
                   </div>
+                ))}
+              </div>
+              <div
+                className="m6a-equations grid gap-2 rounded-xl bg-slate-50 p-3 font-semibold tabular-nums"
+                aria-live="polite"
+              >
+                <div className="flex justify-between">
+                  <span>
+                    原子序＝<b className="text-[#bd432c]">質子數</b>
+                  </span>
+                  <strong className="text-[#bd432c]">{analysis.atomicNumber ?? '—'}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>
+                    質量數＝<b className="text-[#bd432c]">質子</b>＋<b className="text-[#53677d]">中子</b>
+                  </span>
+                  <strong>
+                    <b className="text-[#bd432c]">{protons}</b> ＋{' '}
+                    <b className="text-[#53677d]">{neutrons}</b> ＝ {analysis.massNumber ?? '—'}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>
+                    淨電荷＝<b className="text-[#bd432c]">質子</b>－<b className="text-[#0875bd]">電子</b>
+                  </span>
+                  <strong>
+                    <b className="text-[#bd432c]">{protons}</b> −{' '}
+                    <b className="text-[#0875bd]">{electrons}</b> ＝{' '}
+                    <span data-testid="m06-net-charge-value">
+                      {charge === null ? '—' : formatSignedCharge(charge)}
+                    </span>
+                  </strong>
                 </div>
               </div>
-            ) : null}
-            {recordedNotice && <p role="status">{recordedNotice}</p>}
-          </aside>
-        </div>
-      </div>
+              <div className="mt-auto grid grid-cols-2 gap-2">
+                <button
+                  data-testid="m06-atom-compare-tab"
+                  className="m6a-action"
+                  aria-pressed={openDrawer === 'isotope'}
+                  onClick={() => setOpenDrawer(openDrawer === 'isotope' ? null : 'isotope')}
+                >
+                  比較同位素
+                </button>
+                <button
+                  data-testid="m06-atom-challenge-tab"
+                  className="m6a-action"
+                  aria-pressed={openDrawer === 'challenge'}
+                  onClick={() => setOpenDrawer(openDrawer === 'challenge' ? null : 'challenge')}
+                >
+                  組裝挑戰
+                </button>
+              </div>
+            </aside>
+          </div>
+          {openDrawer === 'isotope' && (
+            <div className="m6a-supplement">
+              <button
+                className="m6a-action"
+                disabled={!atomValid}
+                data-testid="m06-pin-snapshot-a"
+                onClick={() => setSnapshotA(composition)}
+              >
+                釘選 A　{pinLabel(snapshotA)}
+              </button>
+              <button
+                className="m6a-action"
+                disabled={!atomValid}
+                data-testid="m06-pin-snapshot-b"
+                onClick={() => setSnapshotB(composition)}
+              >
+                釘選 B　{pinLabel(snapshotB)}
+              </button>
+              {isotopeComparison ? (
+                <strong className="text-teal-800" data-testid="m06-isotope-result">
+                  {isotopeComparison.reasonZh}
+                </strong>
+              ) : (
+                <span>先釘選 A，改變中子數後再釘選 B。</span>
+              )}
+            </div>
+          )}
+          {openDrawer === 'challenge' && (
+            <div className="m6a-supplement">
+              {BUILD_CHALLENGES.map((c) => (
+                <button
+                  key={c.id}
+                  className="m6a-action"
+                  data-testid={'m06-challenge-' + c.id}
+                  aria-pressed={activeChallengeId === c.id}
+                  onClick={() => setActiveChallengeId(c.id)}
+                >
+                  {c.titleZh.match(/\((.*?)\)/)?.[1] ?? c.titleZh}
+                  {completedChallengeIds.includes(c.id) ? ' ✓' : ''}
+                </button>
+              ))}
+              <span data-testid="m06-challenge-feedback">{challengeCheck.feedbackZh}</span>
+            </div>
+          )}
+          {dragSession && (
+            <div
+              className="pointer-events-none fixed z-50 grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-xl font-bold text-white shadow-lg"
+              style={{
+                left: dragSession.clientX,
+                top: dragSession.clientY,
+                background: particles.find((p) => p[0] === dragSession.kind)?.[4],
+              }}
+            >
+              {particles.find((p) => p[0] === dragSession.kind)?.[5]}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
+
+const atomStyles = `
+.m6a {container-type:inline-size;}
+.m6a-equations {font-size:clamp(14px,1.3cqw,17px)}
+.m6a-equations strong {white-space:nowrap}
+.m6a-action {display:inline-flex;justify-content:center;align-items:center;min-width:44px;min-height:44px;gap:6px;padding:4px 11px;border-radius:12px;border:1px solid #cbd5e1;background:white;font-size:15px;font-weight:700;color:#244057;}
+.m6a-action:hover {background:#f0fdfa;border-color:#0d9488}
+.m6a-action[aria-pressed=true] {color:white;background:#0f766e;border-color:#0f766e}
+.m6a-action:disabled {opacity:.42}
+.m6a-body,.m6a-history-grid {display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,34%,440px);gap:8px;flex:1 0 auto;min-height:365px;}
+.m6a-mini {position:absolute;left:10px;bottom:6px;color:#245274;display:flex;flex-direction:column;align-items:center;font-weight:700;font-size:13px}
+.m6a-supplement {display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex-shrink:0;padding:6px;background:white;border:1px solid #d5e1e6;border-radius:12px;font-size:14px;}
+.m6a-supplement>span,.m6a-supplement>strong {flex:1;min-width:180px;}
+@container (max-width:820px) {
+  .m6a-action {font-size:14px;padding:3px 7px}
+  .m6a-body,.m6a-history-grid {grid-template-columns:minmax(0,1fr) 315px;}
+  .m6a-history-grid {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(305px,1fr) auto;}
+  .m6a-history-grid aside {gap:8px;padding:12px;}
+  .m6a-mini {bottom:0;left:2px;}
+  .m6a-mini svg {width:44px;height:44px}
+}
+@container (max-width:675px) {
+  .m6a-body,.m6a-history-grid {grid-template-columns:minmax(0,1fr);}
+  .m6a-body .m6-stage {height:375px}
+  .m6a-equations>div {flex-wrap:wrap}
+}
+`;

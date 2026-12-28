@@ -1,3 +1,4 @@
+import { AlkaliWaterScene } from './AlkaliWaterScene';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Atom, ClipboardPlus, Droplets, Grid2x2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { physicalValue, type DataPoint, type PlayIntentState } from '../../types/simulation';
@@ -657,8 +658,8 @@ export function SubExpPeriodicMolecules({
             </div>
           </section>
         )}
-        {showAlkali && (
-          <section data-testid="m06-sub3-block-alkali" className={split}>
+        {(showAlkali || droppedReaction) && (
+          <section data-testid="m06-sub3-block-alkali" className={showAlkali ? split : 'hidden'}>
             <div className="min-w-0 space-y-3">
               <div className="flex flex-wrap gap-2 items-center">
                 <h3 className={heading + ' mr-auto'}>哪種金屬反應最劇烈？</h3>
@@ -681,107 +682,14 @@ export function SubExpPeriodicMolecules({
                   );
                 })}
               </div>
-              <svg
-                viewBox="0 0 360 198"
-                className="w-full h-[min(37vh,292px)] min-h-[185px] bg-gradient-to-b from-slate-50 to-sky-50 rounded-xl"
-                data-testid="m06-alkali-trough-svg"
-                role="img"
-                aria-label="鹼金屬與水反應示意"
-              >
-                <defs>
-                  <radialGradient id="m06-silver" cx=".35" cy=".2" r=".85">
-                    <stop stopColor="#fff" />
-                    <stop offset=".5" stopColor="#cbd5e1" />
-                    <stop offset="1" stopColor="#64748b" />
-                  </radialGradient>
-                </defs>
-                <ellipse cx="180" cy="179" rx="147" ry="8" fill="#cbd5e1" opacity=".55" />
-                <path
-                  d="M32 53 V164 Q32 178 46 178 H314 Q328 178 328 164 V53"
-                  fill="#fff"
-                  stroke="#64748b"
-                  strokeWidth="2"
-                />
-                <path
-                  d="M35 90 Q90 86 180 90 T325 90 V164 Q325 175 314 175 H46 Q35 175 35 164 Z"
-                  fill={droppedReaction && usePhenolphthalein ? '#f9a8d4' : '#bae6fd'}
-                />
-                {droppedReaction ? (
-                  <g key={trial}>
-                    <g>
-                      <animateTransform
-                        attributeName="transform"
-                        type="translate"
-                        values="0 -58;0 3;0 0"
-                        dur=".3s"
-                        fill="freeze"
-                      />
-                      {droppedReaction.meltsIntoSphere ? (
-                        <circle cx="180" cy="89" r="13" fill="url(#m06-silver)" stroke="#64748b" />
-                      ) : (
-                        <rect
-                          x="163"
-                          y="79"
-                          width="34"
-                          height="19"
-                          rx="3"
-                          fill="url(#m06-silver)"
-                          stroke="#64748b"
-                        />
-                      )}
-                      <text x="180" y="93" fontSize="11" textAnchor="middle" fontWeight="bold">
-                        {droppedMetal}
-                      </text>
-                    </g>
-                    {droppedReaction.ignitesSpontaneously && (
-                      <path
-                        d="M170 78 Q159 69 181 31 Q181 52 191 59 Q200 75 185 78 Q181 68 180 58 Q178 70 170 78"
-                        fill="#a855f7"
-                      />
-                    )}
-                    {Array.from({ length: (droppedReaction.reactivityIndex ?? 1) * 5 }, (_, i) => (
-                      <circle
-                        key={i}
-                        cx={180 + (i % 2 ? 1 : -1) * (21 + i * 2)}
-                        cy={85 - ((i * 11) % 34)}
-                        r={2 + (i % 3)}
-                        fill="white"
-                        stroke="#0891b2"
-                      >
-                        <animate
-                          attributeName="cy"
-                          values="87;47"
-                          dur=".85s"
-                          begin={0.25 + (i % 6) * 0.1 + 's'}
-                          repeatCount="3"
-                        />
-                      </circle>
-                    ))}
-                    <text x="180" y="137" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#334155">
-                      {usePhenolphthalein ? '酚酞變粉紅，溶液呈鹼性' : '溶液呈鹼性，未加酚酞'}
-                    </text>
-                  </g>
-                ) : (
-                  <g>
-                    <rect
-                      x="160"
-                      y="22"
-                      height="26"
-                      width="40"
-                      rx="4"
-                      fill="url(#m06-silver)"
-                      stroke="#64748b"
-                    />
-                    <text x="180" y="39" textAnchor="middle" fontSize="13" fontWeight="bold">
-                      {selectedAlkaliSymbol}
-                    </text>
-                    <path d="M180 54v24m-6-6 6 6 6-6" stroke="#0f766e" strokeWidth="2" fill="none" />
-                    <text x="180" y="137" textAnchor="middle" fontSize="13" fill="#075985">
-                      {waterTempC} °C 水 {usePhenolphthalein ? '＋ 酚酞' : ''}
-                    </text>
-                  </g>
-                )}
-              </svg>
+              <AlkaliWaterScene
+                key={droppedMetal ? 'reaction-' + trial : 'ready'}
+                active={showAlkali}
+                metal={selectedAlkaliSymbol}
+                reaction={droppedReaction}
+                temperature={waterTempC}
+                indicator={usePhenolphthalein}
+              />
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   className={primary}
@@ -822,7 +730,7 @@ export function SubExpPeriodicMolecules({
                   {usePhenolphthalein ? '✓ 已加酚酞' : '加入酚酞'}
                 </button>
               </div>
-              <p className="text-xs text-slate-600">模擬實驗，請勿自行操作。每次投入都使用新水。</p>
+              <p className="text-xs text-slate-600">僅供虛擬觀察，請勿自行操作。動畫時間與大小為示意。</p>
             </div>
             <div className={side} data-testid="m06-alkali-phenomenon-box">
               <h4 className={heading}>產氫速率比較</h4>
@@ -851,12 +759,12 @@ export function SubExpPeriodicMolecules({
                 {droppedReaction
                   ? {
                       Li: '鋰浮在水面，緩慢冒泡。',
-                      Na: '鈉熔成小球，快速冒泡。',
+                      Na: '鈉熔成銀色小球，快速移動並冒泡。',
                       K: '鉀劇烈冒泡，可能出現淡紫色火焰。',
                     }[selectedAlkaliSymbol] +
                     '生成氫氣和' +
                     droppedReaction.hydroxideProductFormula +
-                    '。'
+                    (usePhenolphthalein ? '，溶液呈鹼性，酚酞變粉紅。' : '，溶液呈鹼性。')
                   : '選一種金屬投入水中，觀察氣泡和顏色。'}
               </p>
               <button

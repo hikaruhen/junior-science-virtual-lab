@@ -396,3 +396,16 @@
     padding: 2px;
   }
 }
+
+/* The opening motion clears the sample before it seats between the teeth. */
+@keyframes m06-clip {
+  0%, 100% { transform:rotate(0); }
+  22%, 64% { transform:rotate(15deg); }
+}
+@keyframes m06-place {
+  0%, 22% { opacity:0; transform:translateY(-18px); }
+  57%, 100% { opacity:1; transform:translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [aria-label="串聯電路導電性實驗"] g { animation:none!important; transition:none!important }
+}

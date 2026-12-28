@@ -105,10 +105,23 @@ async function verify(browser, url, width, height) {
   await inspect(page, 'samples');
   await press('m06-sub1-tab-decomposition', 'm06-decomp-water');
   assert.equal(await id('playback-toggle').getAttribute('aria-pressed'), 'false');
-  await press('playback-step');
+  await press('playback-toggle');
+  for (const [pole, direction] of [['positive', 'normal'], ['negative', 'reverse']]) {
+    const lead = id('m06-flow-' + pole).locator('.m6-charge-flow');
+    assert.equal(await lead.evaluate((line) => line.style.animationDirection), direction);
+  }
+  await inspect(page, 'electrolysis');
+  await press('playback-toggle');
   const water = page.locator('svg[aria-label^="水電解"]');
   await id('m06-water-test-cathode').and(page.locator(':enabled')).waitFor();
   const volumes = async () => (await water.textContent()).match(/[0-9.]+ mL/g);
+  const beforeStep = parseFloat((await volumes())[0]);
+  await press('playback-step');
+  await page.waitForFunction((before) => {
+    const svg = document.querySelector('[data-testid="m06-flow-positive"]');
+    const gas = [...document.querySelectorAll('svg text')].find((t) => t.textContent.includes(' mL'));
+    return !svg && gas && parseFloat(gas.textContent.match(/[0-9.]+ mL/)[0]) > before;
+  }, beforeStep);
   const collected = await volumes();
   assert.ok(collected && parseFloat(collected[0]) > 0);
   await press('m06-water-voltage-0', 'playback-step', 'm06-water-test-cathode', 'm06-water-test-anode');
@@ -137,7 +150,11 @@ async function verify(browser, url, width, height) {
       const control = 'm06-btn-' + view;
       if (view === 'circuit') assert.equal(await id(control).getAttribute('aria-pressed'), 'false');
       await press(control);
-      if (view === 'circuit') assert.equal(await id(control).getAttribute('aria-pressed'), 'true');
+      if (view === 'circuit') {
+        assert.equal(await id(control).getAttribute('aria-pressed'), 'true');
+        assert.equal(await id('m06-current').count(), sample === 'sulfur' ? 0 : 1);
+        assert.equal(await id('m06-electrons').count(), 0);
+      }
     }
     await inspect(page, view);
   }
@@ -153,6 +170,18 @@ async function verify(browser, url, width, height) {
   assert.equal(await id('m06-btn-circuit').getAttribute('aria-pressed'), 'false');
   await press('m06-sample-graphite', 'm06-btn-circuit');
   assert.equal(await id('m06-btn-circuit').getAttribute('aria-pressed'), 'true');
+  await press('m06-electron-toggle');
+  assert.equal(await id('m06-electrons').count(), 1);
+  assert.equal(await id('m06-current').count(), 1);
+  await inspect(page, 'electrons');
+  await press('m06-clip-toggle');
+  assert.equal(await id('m06-current').count(), 0);
+  assert.equal(await id('m06-electrons').count(), 0);
+  assert.equal(await id('m06-btn-circuit').getAttribute('aria-pressed'), 'false');
+  await page.waitForTimeout(300);
+  await inspect(page, 'clips');
+  await press('m06-clip-toggle', 'm06-btn-circuit');
+  assert.equal(await id('m06-current').count(), 1);
   await press('m06-view-classify');
   assert.equal(await page.locator('.m6-log .m6-fill').count(), 0);
   await press(atom, 'm06-subtab-sub1_element_classification');
@@ -176,6 +205,20 @@ async function verify(browser, url, width, height) {
   await check('m06-display-mass-number', /^24$/);
   await check('m06-net-charge-value', /\+2/);
   await inspect(page, 'atom');
+  await press('m06-toggle-scale');
+  assert.equal(await id('m06-toggle-scale').getAttribute('aria-pressed'), 'true');
+  const wholeAtom = page.locator('svg[viewBox="0 0 520 350"]');
+  const box = await wholeAtom.boundingBox();
+  assert.ok(box.y + box.height <= height, 'whole atom fits the viewport');
+  await inspect(page, 'scale');
+  await press('m06-toggle-scale', 'm06-toggle-history');
+  for (const model of ['dalton', 'thomson', 'rutherford', 'chadwick']) {
+    await press('m06-history-' + model);
+    await press('m06-history-act');
+    await inspect(page, model);
+  }
+  await press('m06-toggle-history');
+  await check('m06-net-charge-value', /\+2/);
   if (!touch) await submit(2, false);
   await press('m06-preset-C12', 'm06-atom-compare-tab', 'm06-pin-snapshot-a');
   await press('m06-neutron-plus');
@@ -207,6 +250,10 @@ async function verify(browser, url, width, height) {
   ]) {
     await press('m06-alkali-select-' + symbol, 'm06-sub3-drop-metal');
     await check('m06-alkali-phenomenon-box', new RegExp(rate + '(?:[.]00)? mL/s'));
+    if (symbol !== 'Li') {
+      await page.waitForTimeout(1700);
+      await inspect(page, 'alkali-' + symbol);
+    }
   }
   await inspect(page, 'alkali');
   if (!touch) await submit(3, false);
