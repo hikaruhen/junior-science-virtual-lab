@@ -1,75 +1,235 @@
-import { useState } from 'react'
-import { checkEquation, equations, formulaBalls } from './m07Engine'
+import { useEffect, useState } from 'react';
+import { checkEquation, equations, formulaBalls } from './m07Engine';
+import './EquationBalance.css';
 
-const colors: Record<string,string> = {
-  H:'#0369a1', O:'#be123c', C:'#334155', N:'#4338ca', Mg:'#9a3412',
-  Ca:'#6d28d9', Cl:'#047857', Na:'#a21caf',
+const models: Record<string, [number, number][]> = {
+  H2O: [
+    [-14, 9],
+    [14, 9],
+    [0, -5],
+  ],
+  CO2: [
+    [0, 0],
+    [-19, 0],
+    [19, 0],
+  ],
+  NH3: [
+    [0, -3],
+    [-17, 6],
+    [0, 14],
+    [17, 6],
+  ],
+  CH4: [
+    [0, 0],
+    [-17, 0],
+    [17, 0],
+    [0, -17],
+    [0, 17],
+  ],
+  CaCO3: [
+    [-24, 0],
+    [9, 0],
+    [9, -18],
+    [25, 9],
+    [-7, 9],
+  ],
+  CaCl2: [
+    [0, 0],
+    [-20, 0],
+    [20, 0],
+  ],
+};
+
+// Each group represents the atoms in one formula unit, including for ionic solids.
+function ParticleGroups({ formula, count }: { formula: string; count: number }) {
+  const atoms = formulaBalls(formula);
+  const positions =
+    models[formula] ??
+    (atoms.length === 1
+      ? [[0, 0]]
+      : [
+          [-10, 0],
+          [10, 0],
+        ]);
+  const columns = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / columns);
+  const width = Math.max(...positions.map(([x]) => Math.abs(x))) * 2 + 34;
+  const height = Math.max(...positions.map(([, y]) => Math.abs(y))) * 2 + 32;
+  return (
+    <svg viewBox={`0 0 ${width * columns} ${height * rows}`} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => {
+        const row = Math.floor(i / columns);
+        const rowLength = Math.min(columns, count - row * columns);
+        const x = ((i % columns) + 0.5 + (columns - rowLength) / 2) * width;
+        const y = (row + 0.5) * height;
+        return (
+          <g key={i} transform={`translate(${x} ${y})`}>
+            {atoms.map((atom, k) => {
+              const [dx, dy] = positions[k];
+              return (
+                <g key={k} transform={`translate(${dx} ${dy})`} className={`eq-${atom}`}>
+                  <circle
+                    r={atom === 'H' ? 8.6 : 11}
+                    fill={`url(#balance-${atom})`}
+                    stroke="var(--edge)"
+                    strokeWidth=".6"
+                  />
+                  <text
+                    fill="var(--ink, white)"
+                    textAnchor="middle"
+                    dy=".35em"
+                    fontSize={atom.length === 1 ? 10 : 9}
+                    fontWeight="800"
+                  >
+                    {atom}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+    </svg>
+  );
 }
-const display = (formula:string) => formula.replace(/\d/g, n => '₀₁₂₃₄₅₆₇₈₉'[Number(n)])
 
-export function AtomComparison({rows}: {rows: {symbol:string; before:number; after:number}[]}) {
-  const max = Math.max(1,...rows.flatMap(r => [r.before,r.after]))
-  return <div>{rows.map(({symbol,before,after}) => {
-    const bar = (count:number) => <span style={{width:count/max*100+'%',height:10,borderRadius:6,background:colors[symbol]}}/>
-    return <div key={symbol} style={{display:'grid',gridTemplateColumns:'1fr 32px 42px 32px 1fr',alignItems:'center',textAlign:'center',minHeight:32}}>
-      <div style={{display:'flex',justifyContent:'end'}}>{bar(before)}</div>
-      <b>{before}</b><strong style={{color:colors[symbol]}}>{symbol}</strong><b>{after}</b>
-      <div style={{display:'flex'}}>{bar(after)}</div>
-    </div>
-  })}</div>
+interface Props {
+  mission?: boolean;
+  onBalancedEquationsChange?: (names: string[]) => void;
 }
 
-export function SubExpEquationBalance({mission=false}:{mission?:boolean}) {
-  const [index,setIndex] = useState(0)
-  const [answers,setAnswers] = useState(() => equations.map(q => Array<number>(q.left.length+q.right.length).fill(1)))
-  const q = equations[index]
-  const values = answers[index]
-  const checks = equations.map((item,i) => checkEquation(item,answers[i]))
-  const result = checks[index]
-  const solved = checks.filter(c => c.isBalanced && c.isSimplestRatio).length
-  const rows = Object.entries(result.elementChecks).map(([symbol,c]) => ({symbol,before:c.reactantCount,after:c.productCount}))
-  const mismatch = rows.find(r => r.before !== r.after)
-  function change(i:number,delta:number) {
-    setAnswers(old => old.map((a,j) => j===index ? a.map((n,k) => k===i ? Math.max(1,Math.min(6,n+delta)) : n) : a))
+export function SubExpEquationBalance({ mission, onBalancedEquationsChange }: Props) {
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState(() =>
+    equations.map((q) => Array<number>(q.left.length + q.right.length).fill(1)),
+  );
+  const q = equations[index];
+  const values = answers[index];
+  const checks = equations.map((item, i) => checkEquation(item, answers[i]));
+  const result = checks[index];
+  const solved = equations.filter((_, i) => checks[i].isBalanced && checks[i].isSimplestRatio);
+  const solvedKey = solved.map((item) => item.name).join('|');
+  useEffect(() => {
+    onBalancedEquationsChange?.(solvedKey ? solvedKey.split('|') : []);
+  }, [solvedKey, onBalancedEquationsChange]);
+
+  const rows = Object.entries(result.elementChecks);
+  const max = Math.max(...rows.flatMap(([, c]) => [c.reactantCount, c.productCount]));
+  const mismatch = rows.find(([, c]) => !c.isEqual);
+  function change(term: number, delta: number) {
+    setAnswers((old) =>
+      old.map((a, j) =>
+        j === index ? a.map((n, k) => (k === term ? Math.max(1, Math.min(6, n + delta)) : n)) : a,
+      ),
+    );
   }
-  function side(formulas:readonly string[],offset:number) {
-    return formulas.map((f,j) => {
-      const i = offset+j
-      const atoms = formulaBalls(f)
-      return <div key={f} style={{flex:'1 1 130px',textAlign:'center'}}>
-        <strong style={{fontSize:21}}>{values[i] > 1 && values[i]}{display(f)}</strong>
-        <div className="m7row" style={{justifyContent:'center',margin:'6px 0'}}>
-          <button aria-label={'減少 '+f} disabled={values[i]===1} onClick={()=>change(i,-1)}>−</button>
-          <b>{values[i]}</b>
-          <button aria-label={'增加 '+f} disabled={values[i]===6} onClick={()=>change(i,1)}>＋</button>
+
+  function side(formulas: readonly string[], offset: number, mass: number | null) {
+    return (
+      <section className="eq-side" style={{ flex: formulas.length }}>
+        <header>
+          {offset ? '生成物' : '反應物'} <span>相對質量合計 {mass?.toFixed(2) ?? '—'}</span>
+        </header>
+        <div className="eq-terms">
+          {formulas.map((formula, j) => {
+            const i = offset + j;
+            const count = values[i];
+            return (
+              <div key={formula} className="eq-term" data-testid={`m07-coeff-${i}`}>
+                <strong>
+                  <em>{count > 1 && count}</em>
+                  {formula.replace(/\d/g, (n) => '₀₁₂₃₄₅₆₇₈₉'[Number(n)])}
+                </strong>
+                <div className="eq-groups">
+                  <ParticleGroups formula={formula} count={count} />
+                </div>
+                <div className="eq-controls">
+                  <button aria-label={'減少 ' + formula} disabled={count === 1} onClick={() => change(i, -1)}>
+                    −
+                  </button>
+                  <b>{count}</b>
+                  <button aria-label={'增加 ' + formula} disabled={count === 6} onClick={() => change(i, 1)}>
+                    ＋
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
-        <div style={{display:'flex',flexWrap:'wrap',gap:5,justifyContent:'center'}}>
-          {Array.from({length:values[i]},(_,k) => <span key={k} style={{display:'flex'}}>
-            {atoms.map((a,l) => <b key={l} style={{borderRadius:'50%',background:colors[a],color:'white',width:22,lineHeight:'22px',fontSize:12,boxShadow:'inset 2px 3px 4px #ffffff55'}}>{a}</b>)}
-          </span>)}
-        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div className="eq-lab">
+      <svg width="0" height="0" aria-hidden="true" className="absolute">
+        <defs>
+          {['H', 'O', 'C', 'N', 'Ca', 'Mg', 'Cl'].map((symbol) => (
+            <radialGradient
+              key={symbol}
+              id={'balance-' + symbol}
+              className={'eq-' + symbol}
+              cx="30%"
+              cy="25%"
+              r="78%"
+            >
+              <stop stopColor="var(--light)" />
+              <stop offset=".56" stopColor="var(--base)" />
+              <stop offset="1" stopColor="var(--edge)" />
+            </radialGradient>
+          ))}
+        </defs>
+      </svg>
+      <div className="eq-questions">
+        {equations.map((item, i) => (
+          <button
+            key={item.name}
+            data-testid={`m07-equation-${i}`}
+            aria-pressed={index === i}
+            onClick={() => setIndex(i)}
+          >
+            {item.name}
+            {solved.includes(item) && ' ✓'}
+          </button>
+        ))}
       </div>
-    })
-  }
-  const expression = [...q.left,...q.right].map((f,i) => (values[i]===1?'':values[i])+display(f))
-  return <div className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden">
-    <div className="m7row shrink-0">{equations.map((item,i) =>
-      <button key={item.name} aria-pressed={index===i} onClick={()=>setIndex(i)}>{item.name}{checks[i].isBalanced && checks[i].isSimplestRatio && ' ✓'}</button>)}</div>
-    {mission && <b className="shrink-0 rounded-lg bg-amber-50 px-3 py-1 text-xs text-amber-950">用最簡整數比平衡三道反應式 · 已完成 {solved} 道{solved>=3 && '，過關！'}</b>}
-    <h3 className="shrink-0 rounded-xl border border-slate-200 bg-white py-2 text-center font-mono text-2xl sm:text-3xl font-extrabold text-teal-900">
-      {expression.slice(0,q.left.length).join(' + ')} → {expression.slice(q.left.length).join(' + ')}
-    </h3>
-    <div className="m7grid flex-1 min-h-0 overflow-y-auto">
-      <section className="m7box flex flex-col justify-center"><h4>反應物 · 相對質量 {result.reactantTotalMassGPerMol?.toFixed(2)}</h4><div className="m7row">{side(q.left,0)}</div></section>
-      <section className="m7box flex flex-col justify-center"><h4>生成物 · 相對質量 {result.productTotalMassGPerMol?.toFixed(2)}</h4><div className="m7row">{side(q.right,q.left.length)}</div></section>
+      <div className="eq-stage">
+        {side(q.left, 0, result.reactantTotalMassGPerMol)}
+        <span aria-label="生成">→</span>
+        {side(q.right, q.left.length, result.productTotalMassGPerMol)}
+      </div>
+      <section className="eq-totals">
+        <header>
+          反應物原子數 <small>每組球代表一個化學式的原子組成</small> <span>生成物原子數</span>
+        </header>
+        {rows.map(([symbol, { reactantCount, productCount, isEqual }]) => (
+          <div key={symbol} className={`eq-count eq-${symbol}`} data-testid={`m07-atom-${symbol}`}>
+            <i style={{ width: (reactantCount / max) * 100 + '%' }} />
+            <b>{reactantCount}</b>
+            <strong>{symbol}</strong>
+            <b>{productCount}</b>
+            <i style={{ width: (productCount / max) * 100 + '%' }} />
+            <span className={isEqual ? 'text-teal-800' : 'text-amber-800'}>{isEqual ? '＝' : '≠'}</span>
+          </div>
+        ))}
+        <div
+          role="status"
+          data-testid="m07-balance-status"
+          className={result.isBalanced ? 'text-teal-800' : 'text-amber-900'}
+        >
+          {result.isBalanced
+            ? result.isSimplestRatio
+              ? '✓ 平衡，已是最簡整數比！'
+              : '已平衡，請將係數約分至最簡整數比。'
+            : mismatch &&
+              `調整係數，讓兩側原子數相等。${mismatch[0]} 原子在${mismatch[1].difference > 0 ? '左' : '右'}側較少。`}
+          {mission && (
+            <span>
+              　已完成 {solved.length} 題{solved.length >= 2 ? '，可送出任務' : '，目標 2 題'}
+            </span>
+          )}
+        </div>
+      </section>
     </div>
-    <section className="m7box shrink-0">
-      <h4 style={{textAlign:'center'}}>反應物　←　各元素原子數　→　生成物</h4>
-      <AtomComparison rows={rows}/>
-      <div role="status" className="mt-1 text-center text-base font-extrabold" style={{color:result.isBalanced?'#046453':'#923808'}}>
-        {result.isBalanced ? result.isSimplestRatio ? '✓ 平衡完成，已是最簡整數比！' : '已平衡，請將係數約分至最簡整數比。'
-          : mismatch && `尚未平衡 · ${mismatch.symbol} 原子在${mismatch.before<mismatch.after?'左':'右'}側較少。`}
-      </div>
-    </section>
-  </div>
+  );
 }

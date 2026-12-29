@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DataPoint } from '../../types/simulation';
-import {
-  M07Module,
-  type M07SubExperimentId,
-} from '../M07_ChemicalReactions/M07Module';
+import { M07Module, type M07SubExperimentId } from '../M07_ChemicalReactions/M07Module';
 import { MissionPanel as M07MissionPanel } from '../M07_ChemicalReactions/MissionPanel';
 import {
   createInitialM07MissionState,
@@ -13,15 +10,12 @@ import {
 import type { SubExpRedoxObservation } from '../M07_ChemicalReactions/SubExpRedoxActivity';
 import { pickInitialSubExperiment, type LazyModuleEntryProps } from './types';
 
-const SUB_IDS: readonly M07SubExperimentId[] = [
-  'sub1_mass',
-  'sub2_balance',
-  'sub3_redox',
-];
+const SUB_IDS: readonly M07SubExperimentId[] = ['sub1_mass', 'sub2_balance', 'sub3_redox'];
 
 export default function M07Entry({
   mode,
   playIntent,
+  onSetPlaying,
   resetCounter,
   initialSubIndex,
   activeMissionId,
@@ -49,35 +43,20 @@ export default function M07Entry({
   }, [resetCounter]);
 
   useEffect(() => {
+    if (activeSubExp !== 'sub1_mass') onSetPlaying?.(false);
     const idx = SUB_IDS.indexOf(activeSubExp) + 1;
     onSubExperimentChange?.(idx > 0 ? idx : 1, activeSubExp);
     onMicroLensSync?.({ mode: 'reaction', temperatureC: 25 });
-  }, [activeSubExp, onSubExperimentChange, onMicroLensSync]);
+  }, [activeSubExp, onSubExperimentChange, onMicroLensSync, onSetPlaying]);
 
   const handleRecordDataPoint = useCallback(
     (point: DataPoint) => {
       onRecordDataPoint(point);
-      if (
-        point.note?.includes('小蘇打粉＋稀鹽酸') &&
-        point.note.includes('密閉')
-      ) {
-        const progVal =
-          typeof point.series.progress === 'number' ? point.series.progress : -1;
-        const readingVal =
-          typeof point.series.readingG === 'number' ? point.series.readingG : null;
-        if (readingVal !== null) {
-          if (progVal === 0) {
-            setMissionState((prev) => ({
-              ...prev,
-              t1BeforeClosedGasMassG: readingVal,
-            }));
-          } else if (progVal === 1) {
-            setMissionState((prev) => ({
-              ...prev,
-              t1AfterClosedGasMassG: readingVal,
-            }));
-          }
-        }
+      const { closedGas, progress, readingG } = point.series;
+      if (closedGas !== 1 || typeof readingG !== 'number' || !Number.isFinite(readingG)) return;
+      if (progress === 0 || progress === 1) {
+        const field = progress === 0 ? 't1BeforeClosedGasMassG' : 't1AfterClosedGasMassG';
+        setMissionState((prev) => ({ ...prev, [field]: readingG }));
       }
     },
     [onRecordDataPoint],
@@ -104,9 +83,13 @@ export default function M07Entry({
     <>
       <M07Module
         activeSubExperiment={activeSubExp}
-        onSubExperimentChange={setActiveSubExp}
+        onSubExperimentChange={(tab) => {
+          setActiveSubExp(tab);
+          if (mode === 'mission') onSelectMission('M07-T' + (SUB_IDS.indexOf(tab) + 1));
+        }}
         mode={mode}
         playIntent={playIntent}
+        onSetPlaying={onSetPlaying}
         resetCounter={resetCounter}
         onRecordDataPoint={handleRecordDataPoint}
         onBalancedEquationsChange={handleBalancedEquationsChange}

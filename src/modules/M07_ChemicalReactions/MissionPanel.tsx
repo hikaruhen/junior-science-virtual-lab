@@ -1,11 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  ArrowUpRight,
-  CheckCircle2,
-  HelpCircle,
-  Sparkles,
-  XCircle,
-} from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, HelpCircle, Sparkles, XCircle } from 'lucide-react';
 import type { MissionCheckResult } from '../../types/simulation';
 import type { M07SubExperimentId } from './M07Module';
 import {
@@ -31,18 +25,18 @@ export interface M07MissionPanelProps {
 function getSubExpLabel(subExp: M07SubExperimentId): string {
   switch (subExp) {
     case 'sub1_mass':
-      return '子實驗 1';
+      return '質量守恆';
     case 'sub2_balance':
-      return '子實驗 2';
+      return '方程式平衡';
     case 'sub3_redox':
-      return '子實驗 3';
+      return '氧化與還原';
   }
 }
 
 function StatusChip({ done, label }: { done: boolean; label: string }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${
+      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-sm font-bold ${
         done
           ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
           : 'border-slate-300 bg-white text-slate-700'
@@ -64,18 +58,15 @@ export function MissionPanel({
   onJumpToSubExperiment,
 }: M07MissionPanelProps) {
   const resolvedActiveId: M07MissionId =
-    activeMissionId === 'M07-T1' ||
-    activeMissionId === 'M07-T2' ||
-    activeMissionId === 'M07-T3'
+    activeMissionId === 'M07-T1' || activeMissionId === 'M07-T2' || activeMissionId === 'M07-T3'
       ? activeMissionId
       : 'M07-T1';
 
-  const activeSpec =
-    M07_MISSIONS.find((m) => m.id === resolvedActiveId) ?? M07_MISSIONS[0];
+  const activeSpec = M07_MISSIONS.find((m) => m.id === resolvedActiveId) ?? M07_MISSIONS[0];
 
-  const [resultsByMission, setResultsByMission] = useState<
-    Partial<Record<M07MissionId, MissionCheckResult>>
-  >({});
+  const [resultsByMission, setResultsByMission] = useState<Partial<Record<M07MissionId, MissionCheckResult>>>(
+    {},
+  );
   const [showHint, setShowHint] = useState<boolean>(false);
 
   useEffect(() => {
@@ -101,9 +92,7 @@ export function MissionPanel({
   const t1EqualReady =
     t1BeforeReady &&
     t1AfterReady &&
-    Math.abs(
-      missionState.t1BeforeClosedGasMassG! - missionState.t1AfterClosedGasMassG!,
-    ) < 0.001;
+    Math.abs(missionState.t1BeforeClosedGasMassG! - missionState.t1AfterClosedGasMassG!) < 0.001;
 
   const t3BurnedCount = (['Mg', 'Zn', 'Cu'] as const).filter((s) =>
     missionState.t3BurnedSamples.includes(s),
@@ -112,16 +101,16 @@ export function MissionPanel({
   return (
     <div
       data-testid="mission-panel"
-      className="rounded-2xl border border-teal-300 bg-white px-2 py-1.5 shadow-sm lg:max-h-[215px] lg:overflow-y-auto"
+      className="rounded-2xl border border-teal-300 bg-white px-2 py-1.5 shadow-sm "
     >
       {/* 頂部：標題、通關進度與跳轉／提示按鈕 */}
       <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
           <Sparkles className="h-4 w-4 text-teal-700" aria-hidden="true" />
           <span>M07 過關任務挑戰</span>
           <span
             data-testid="m07-mission-progress-badge"
-            className="rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 font-mono text-[11px] font-bold text-teal-900"
+            className="rounded-full border border-teal-300 bg-teal-50 px-2 py-0.5 font-mono text-sm font-bold text-teal-900"
           >
             已通關 {completedMissionIds.filter((id) => id.startsWith('M07-')).length} / 3
           </span>
@@ -132,7 +121,7 @@ export function MissionPanel({
             type="button"
             data-testid={`m07-mission-jump-${activeSpec.id}`}
             onClick={() => onJumpToSubExperiment(activeSpec.recommendedSubExp)}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-lg border border-sky-700 bg-sky-50 px-2.5 text-xs font-bold text-sky-950 hover:bg-sky-100"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-lg border border-sky-700 bg-sky-50 px-2.5 text-sm font-bold text-sky-950 hover:bg-sky-100"
           >
             <span>前往{getSubExpLabel(activeSpec.recommendedSubExp)}</span>
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -142,7 +131,7 @@ export function MissionPanel({
             data-testid="m07-mission-hint-btn"
             aria-pressed={showHint}
             onClick={() => setShowHint((prev) => !prev)}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-bold text-slate-700 hover:bg-slate-100"
           >
             <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
             <span>提示</span>
@@ -166,7 +155,7 @@ export function MissionPanel({
                 onSelectMission(mission.id);
                 setShowHint(false);
               }}
-              className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl border px-2 py-1 text-center text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+              className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl border px-2 py-1 text-center text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                 isSelected
                   ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
                   : isPassed
@@ -188,12 +177,10 @@ export function MissionPanel({
 
       {/* 當前選定任務操作與即時判分區 */}
       <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2">
-        <div className="mb-1 text-xs font-bold text-slate-900">
+        <div className="mb-1 text-sm font-bold text-slate-900">
           任務 {activeSpec.order}：{activeSpec.title}
         </div>
-        <p className="text-[11px] leading-tight font-medium text-slate-800">
-          {activeSpec.prompt}
-        </p>
+        <p className="text-sm leading-relaxed font-medium text-slate-800">{activeSpec.prompt}</p>
 
         {resolvedActiveId === 'M07-T1' ? (
           <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -218,7 +205,7 @@ export function MissionPanel({
               type="button"
               data-testid="m07-mission-check-M07-T1"
               onClick={handleEvaluate}
-              className="ml-auto min-h-[44px] min-w-[44px] rounded-xl bg-teal-700 px-3.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800"
+              className="ml-auto min-h-[44px] min-w-[44px] rounded-xl bg-teal-700 px-3.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
             >
               {isCurrentPassed ? '已通關（重驗）' : '送出驗證'}
             </button>
@@ -229,10 +216,10 @@ export function MissionPanel({
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <StatusChip
               done={missionState.t2BalancedEquationNames.length >= 2}
-              label={`已平衡最簡反應式 (${missionState.t2BalancedEquationNames.length}/2)`}
+              label={`已平衡 ${missionState.t2BalancedEquationNames.length} 題，目標 2 題`}
             />
             {missionState.t2BalancedEquationNames.length > 0 ? (
-              <span className="text-[11px] font-semibold text-teal-900">
+              <span className="text-sm font-semibold text-teal-900">
                 已完成：{missionState.t2BalancedEquationNames.join('、')}
               </span>
             ) : null}
@@ -240,7 +227,7 @@ export function MissionPanel({
               type="button"
               data-testid="m07-mission-check-M07-T2"
               onClick={handleEvaluate}
-              className="ml-auto min-h-[44px] min-w-[44px] rounded-xl bg-teal-700 px-3.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800"
+              className="ml-auto min-h-[44px] min-w-[44px] rounded-xl bg-teal-700 px-3.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
             >
               {isCurrentPassed ? '已通關（重驗）' : '送出驗證'}
             </button>
@@ -251,7 +238,7 @@ export function MissionPanel({
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <StatusChip
               done={isM07T3MetalsBurned(missionState.t3BurnedSamples)}
-              label={`燃燒比較 Mg/Zn/Cu (${t3BurnedCount}/3)`}
+              label={`加熱比較 Mg/Zn/Cu (${t3BurnedCount}/3)`}
             />
             <StatusChip
               done={isM07T3RedoxObserved(missionState.t3RedoxDemosObserved)}
@@ -259,13 +246,13 @@ export function MissionPanel({
             />
             <StatusChip
               done={isM07T3OrderCorrect(missionState.t3ActivityOrder)}
-              label="排序 Mg > C > Zn > Cu"
+              label="依對氧活性由大到小排序"
             />
             <button
               type="button"
               data-testid="m07-mission-check-M07-T3"
               onClick={handleEvaluate}
-              className="ml-auto min-h-[44px] min-w-[44px] rounded-xl bg-teal-700 px-3.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800"
+              className="ml-auto min-h-[44px] min-w-[44px] rounded-xl bg-teal-700 px-3.5 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
             >
               {isCurrentPassed ? '已通關（重驗）' : '送出驗證'}
             </button>
@@ -275,7 +262,7 @@ export function MissionPanel({
         {showHint ? (
           <ul
             data-testid="m07-mission-hints"
-            className="mt-1.5 list-disc space-y-0.5 rounded-lg border border-amber-200 bg-amber-50 px-5 py-1 text-xs text-amber-950"
+            className="mt-1.5 list-disc space-y-0.5 rounded-lg border border-amber-200 bg-amber-50 px-5 py-1 text-sm text-amber-950"
           >
             {activeSpec.hints.map((h) => (
               <li key={h}>{h}</li>
@@ -286,7 +273,7 @@ export function MissionPanel({
         {currentResult ? (
           <div
             data-testid="m07-mission-feedback"
-            className={`mt-1 flex items-center gap-2 rounded-xl border px-2.5 py-1 text-xs font-semibold ${
+            className={`mt-1 flex items-center gap-2 rounded-xl border px-2.5 py-1 text-sm font-semibold ${
               currentResult.passed
                 ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
                 : 'border-rose-300 bg-rose-50 text-rose-950'

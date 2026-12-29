@@ -1,14 +1,11 @@
 /**
  * M07 化學反應、質量守恆與氧化還原 — 3 題過關任務定義與純邏輯判分引擎（零 React / DOM 依賴）
  */
+import { equations } from './m07Engine';
 import { sortByOxygenActivity } from '../../engines/chemistryEngine';
 import type { MissionCheckResult, MissionDefinition } from '../../types/simulation';
 import type { M07SubExperimentId } from './M07Module';
-import type {
-  ActivityQuizElement,
-  CombustionSampleId,
-  RedoxDemoId,
-} from './SubExpRedoxActivity';
+import type { ActivityQuizElement, CombustionSampleId, RedoxDemoId } from './SubExpRedoxActivity';
 
 export type M07MissionId = 'M07-T1' | 'M07-T2' | 'M07-T3';
 
@@ -51,11 +48,7 @@ export function isM07T3OrderCorrect(order: readonly ActivityQuizElement[]): bool
 }
 
 export function isM07T3MetalsBurned(burned: readonly CombustionSampleId[]): boolean {
-  return (
-    burned.includes('Mg') &&
-    burned.includes('Zn') &&
-    burned.includes('Cu')
-  );
+  return burned.includes('Mg') && burned.includes('Zn') && burned.includes('Cu');
 }
 
 export function isM07T3RedoxObserved(observed: readonly RedoxDemoId[]): boolean {
@@ -67,15 +60,13 @@ export const M07_MISSIONS: readonly M07MissionSpec[] = [
     id: 'M07-T1',
     moduleId: 'M07',
     order: 1,
-    title: '密閉產氣與質量守恆驗證',
-    prompt:
-      '於「子實驗 1」選擇「小蘇打粉＋稀鹽酸」並以「密閉容器」分別在反應前（0%）與反應完成（100%）按「記錄數據」，驗證產生氣體仍符合質量守恆。',
-    targetSummary:
-      '於密閉容器完成小蘇打粉＋稀鹽酸反應前後質量記錄，且前後總質量維持相等（100.00 g）',
+    title: '氣體去哪了？',
+    prompt: '選密閉容器，記錄小蘇打粉與稀鹽酸反應前、後的質量。',
+    targetSummary: '選密閉容器，記錄小蘇打粉與稀鹽酸反應前、後的質量。',
     recommendedSubExp: 'sub1_mass',
     hints: [
-      '在子實驗 1 確認上方選取「小蘇打粉＋稀鹽酸」與「密閉容器」，於 0% 時先點擊「記錄數據」。',
-      '接著點擊上方控制列「播放」或「單步」等待反應進度達 100%，再點擊一次「記錄數據」後按「送出驗證」。',
+      '選「小蘇打粉＋稀鹽酸」，點密閉裝置，在 0% 時按「記錄數據」。',
+      '按上方播放，等到 100% 再記錄一次。想想看，氣球裡的氣體還在秤上嗎？',
     ],
     evaluate: (state) => {
       const hasBefore = state.t1BeforeClosedGasMassG !== null;
@@ -85,31 +76,26 @@ export const M07_MISSIONS: readonly M07MissionSpec[] = [
         return {
           passed: false,
           scoreRatio: 0,
-          feedback:
-            '請先在子實驗 1 選取「小蘇打粉＋稀鹽酸」與「密閉容器」，於 0% 及 100% 各按一次「記錄數據」。',
+          feedback: '請先選取「小蘇打粉＋稀鹽酸」與「密閉容器」，於 0% 及 100% 各按一次「記錄數據」。',
         };
       }
       if (!hasBefore) {
         return {
           passed: false,
           scoreRatio: 0.5,
-          feedback:
-            '已記錄反應後質量！請重設或退回 0% 記錄「密閉容器・反應前（0%）」的總質量數據。',
+          feedback: '缺少反應前讀數。重設會保留已通關的任務，請從 0% 開始，重新記錄反應前、後的質量。',
         };
       }
       if (!hasAfter) {
         return {
           passed: false,
           scoreRatio: 0.5,
-          feedback:
-            '已記錄反應前質量！請播放至進度 100% 完成後，再按一次「記錄數據」記錄反應後質量。',
+          feedback: '已記錄反應前質量！請播放至進度 100% 完成後，再按一次「記錄數據」記錄反應後質量。',
         };
       }
 
-      const diff = Math.abs(
-        state.t1BeforeClosedGasMassG! - state.t1AfterClosedGasMassG!,
-      );
-      if (diff >= 0.001) {
+      const diff = Math.abs(state.t1BeforeClosedGasMassG! - state.t1AfterClosedGasMassG!);
+      if (!Number.isFinite(diff) || diff >= 0.001) {
         return {
           passed: false,
           scoreRatio: 0.5,
@@ -128,23 +114,21 @@ export const M07_MISSIONS: readonly M07MissionSpec[] = [
     id: 'M07-T2',
     moduleId: 'M07',
     order: 2,
-    title: '化學反應式最簡係數平衡',
-    prompt:
-      '於「子實驗 2」獨立調整反應物與生成物係數，完成至少 2 道典型化學反應式（如 2H₂+O₂→2H₂O、CH₄+2O₂→CO₂+2H₂O 等）達最簡整數比平衡。',
-    targetSummary:
-      '於子實驗 2 完成至少 2 道化學反應式之最簡整數比係數平衡',
+    title: '讓兩邊的原子一樣多',
+    prompt: '選兩個反應，調整係數，讓每種原子的數量左右相等。係數要用最簡整數比。',
+    targetSummary: '選兩個反應，調整係數，讓每種原子的數量左右相等。係數要用最簡整數比。',
     recommendedSubExp: 'sub2_balance',
     hints: [
-      '例如「生成水」：將係數調為 2 H₂ + 1 O₂ → 2 H₂O；「甲烷燃燒」：1 CH₄ + 2 O₂ → 1 CO₂ + 2 H₂O。',
-      '確認反應式分頁按鈕旁出現「✓」標記，且完成至少 2 道後即可按「送出驗證」。',
+      '先找左右數量不同的元素，再改整組粒子前面的係數。',
+      '如果所有係數還能一起除以同一個整數，就再約分。',
     ],
     evaluate: (state) => {
-      const count = state.t2BalancedEquationNames.length;
+      const count = equations.filter((eq) => state.t2BalancedEquationNames.includes(eq.name)).length;
       if (count < 2) {
         return {
           passed: false,
           scoreRatio: count / 2,
-          feedback: `目前已最簡平衡 ${count} / 2 道反應式${count === 1 ? `（${state.t2BalancedEquationNames[0]}）` : ''}，請於子實驗 2 至少完成 2 道最簡整數比平衡。`,
+          feedback: `已完成 ${count} / 2 題${count === 1 ? `（${state.t2BalancedEquationNames[0]}）` : ''}，請用最簡整數比平衡兩個不同反應。`,
         };
       }
       return {
@@ -158,15 +142,13 @@ export const M07_MISSIONS: readonly M07MissionSpec[] = [
     id: 'M07-T3',
     moduleId: 'M07',
     order: 3,
-    title: '燃燒活性與氧化還原排序',
-    prompt:
-      '於「子實驗 3」加熱比較 Mg、Zn、Cu 的燃燒現象，執行「鎂帶伸入 CO₂」與「碳還原 CuO」氧化還原演示，並排出 Mg、C、Zn、Cu 對氧活性順序（大→小）。',
-    targetSummary:
-      '實測 Mg、Zn、Cu 燃燒與 Mg+CO₂、C+CuO 氧化還原，並正確排序 Mg > C > Zn > Cu',
+    title: '誰比較容易得氧？',
+    prompt: '加熱鎂、鋅、銅，再觀察鎂與二氧化碳、碳與氧化銅的反應，最後排出對氧活性。',
+    targetSummary: '加熱鎂、鋅、銅，再觀察鎂與二氧化碳、碳與氧化銅的反應，最後排出對氧活性。',
     recommendedSubExp: 'sub3_redox',
     hints: [
-      '在子實驗 3 區塊 A 依序選取「鎂帶」「鋅粉」「銅片」並各點擊「點燃酒精燈加熱」。',
-      '在區塊 B 點擊「鎂帶伸入二氧化碳集氣瓶」與「碳粉高溫還原氧化銅」並各按「執行氧化還原演示」，再依序點選 Mg、C、Zn、Cu 完成排序。',
+      '在「加熱觀察」分別加熱鎂、鋅和銅。到「氧的轉移」觀察兩組反應，找出誰得到氧。',
+      '能從另一種氧化物取走氧的元素，對氧活性較大。在「活性排序」由大到小點選元素。',
     ],
     evaluate: (state) => {
       const burnedOk = isM07T3MetalsBurned(state.t3BurnedSamples);
@@ -177,16 +159,14 @@ export const M07_MISSIONS: readonly M07MissionSpec[] = [
       if (doneCount < 3) {
         const missing: string[] = [];
         if (!burnedOk) {
-          const left = (['Mg', 'Zn', 'Cu'] as const).filter(
-            (s) => !state.t3BurnedSamples.includes(s),
-          );
-          missing.push(`於區塊 A 加熱燃燒 ${left.join('、')}`);
+          const left = (['Mg', 'Zn', 'Cu'] as const).filter((s) => !state.t3BurnedSamples.includes(s));
+          missing.push(`加熱觀察  ${left.join('、')}`);
         }
         if (!redoxOk) {
-          missing.push('於區塊 B 執行「Mg＋CO₂」與「C＋CuO」兩組氧化還原演示');
+          missing.push('到「氧的轉移」觀察「Mg＋CO₂」與「C＋CuO」兩組氧化還原演示');
         }
         if (!orderOk) {
-          missing.push('依對氧活性「大 → 小」排出 Mg、C、Zn、Cu 順序');
+          missing.push('依對氧活性由大到小排列四種元素');
         }
         return {
           passed: false,
@@ -198,8 +178,7 @@ export const M07_MISSIONS: readonly M07MissionSpec[] = [
       return {
         passed: true,
         scoreRatio: 1,
-        feedback:
-          '過關！已透過燃燒劇烈度與 CO₂/CuO 還原實驗證實對氧活性序：Mg ＞ C ＞ Zn ＞ Cu。',
+        feedback: '過關！本模型中，四種元素的對氧活性由大到小為：Mg ＞ C ＞ Zn ＞ Cu。',
       };
     },
   },

@@ -1,426 +1,205 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { preview } from 'vite';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const projectRoot = path.resolve(__dirname, '..', '..');
-const distDir = path.join(projectRoot, 'dist');
-const screenshotDir = path.join(__dirname, 'screenshots');
+const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
+const screenshotDir = path.join(projectRoot, 'tests/e2e/screenshots');
+const screenshots = [];
+const errors = [];
+const forbidden =
+  /(翰林|康軒|南一|龍騰|部編|課本|習作|頁碼|p\.\d+|CH\d|第[一二三四五六七八九十\d]+章|2上|2下|3上|3下)/i;
 
-const MIME_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.mjs': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.json': 'application/json; charset=utf-8',
-};
-
-const FORBIDDEN_TEXT_REGEX =
-  /(翰林|康軒|南一|龍騰|部編|課本|習作|頁碼|P\.\d+|p\.\d+|CH\d|第[一二三四五六七八九十\d]+章|2上|2下|3上|3下)/i;
-
-function startStaticServer(rootDir) {
-  return new Promise((resolve, reject) => {
-    if (!fs.existsSync(path.join(rootDir, 'index.html'))) {
-      reject(new Error(`Missing dist/index.html at ${rootDir}. Run build first.`));
-      return;
-    }
-
-    const server = http.createServer((req, res) => {
-      const urlPath = (req.url || '/').split('?')[0];
-      const safeRelative = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-      const candidatePath = path.resolve(rootDir, safeRelative);
-
-      if (!candidatePath.startsWith(rootDir)) {
-        res.writeHead(403);
-        res.end('Forbidden');
-        return;
-      }
-
-      const targetPath =
-        fs.existsSync(candidatePath) && fs.statSync(candidatePath).isFile()
-          ? candidatePath
-          : path.join(rootDir, 'index.html');
-
-      const ext = path.extname(targetPath).toLowerCase();
-      res.writeHead(200, {
-        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      });
-      fs.createReadStream(targetPath).pipe(res);
-    });
-
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      if (!address || typeof address === 'string') {
-        reject(new Error('Failed to bind static server port'));
-        return;
-      }
-      resolve({
-        server,
-        url: `http://127.0.0.1:${address.port}/`,
-      });
-    });
-  });
-}
-
-async function assertAllTouchTargetsAndNoOverflow(page, viewportLabel) {
+async function inspect(page, name) {
+  const size = page.viewportSize();
+  const file = 'm07-' + size.width + 'x' + size.height + '-' + name + '.png';
   const audit = await page.evaluate(() => {
-    const selectors = 'button, [role="button"], a[href], input, select';
-    const elements = Array.from(document.querySelectorAll(selectors));
     const violations = [];
-    let minWidth = Infinity;
-    let minHeight = Infinity;
-    let checkedCount = 0;
-
-    for (const el of elements) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) {
-        continue;
-      }
-      checkedCount += 1;
-      minWidth = Math.min(minWidth, rect.width);
-      minHeight = Math.min(minHeight, rect.height);
-      if (rect.width < 43.9 || rect.height < 43.9) {
-        violations.push({
-          tag: el.tagName,
-          testId: el.getAttribute('data-testid') || '',
-          text: (el.textContent || '').trim().slice(0, 32),
-          width: Number(rect.width.toFixed(2)),
-          height: Number(rect.height.toFixed(2)),
-        });
+    for (const el of document.querySelectorAll('button,[role=button],input,select,a[href]')) {
+      const { width, height } = el.getBoundingClientRect();
+      if (!el.getClientRects().length || getComputedStyle(el).visibility === 'hidden') continue;
+      if (width < 43.9 || height < 43.9) {
+        violations.push([el.getAttribute('data-testid') || el.textContent.slice(0, 25), width, height]);
       }
     }
-
     return {
-      checkedCount,
-      minWidth: checkedCount > 0 ? Number(minWidth.toFixed(2)) : 0,
-      minHeight: checkedCount > 0 ? Number(minHeight.toFixed(2)) : 0,
       violations,
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      body: document.body.innerText,
     };
   });
-
-  assert.equal(
-    audit.violations.length,
-    0,
-    `[${viewportLabel}] Touch target < 44px found: ${JSON.stringify(audit.violations)}`,
-  );
-  assert.ok(
-    audit.scrollWidth <= audit.innerWidth + 1,
-    `[${viewportLabel}] Horizontal overflow detected: scrollWidth=${audit.scrollWidth}, innerWidth=${audit.innerWidth}`,
-  );
-
-  return audit;
+  await page.screenshot({ path: path.join(screenshotDir, file), animations: 'disabled' });
+  screenshots.push(file);
+  if (audit.violations.length) errors.push([file, 'touch targets', audit.violations]);
+  if (audit.overflow > 1) errors.push([file, 'overflow', audit.overflow]);
+  assert.doesNotMatch(audit.body, forbidden, file);
 }
 
-async function assertCleanScienceText(page, contextLabel) {
-  const bodyText = await page.evaluate(() => document.body.innerText);
-  const match = bodyText.match(FORBIDDEN_TEXT_REGEX);
-  assert.equal(
-    match,
-    null,
-    `[${contextLabel}] Forbidden textbook/publisher text leaked: ${match ? match[0] : ''}`,
-  );
-}
-
-async function assertMissionPanelNotOccluded(page, contextLabel) {
-  const layout = await page.evaluate(() => {
-    const panel = document.querySelector('[data-testid="mission-panel"]');
-    const playback = document.querySelector('[data-testid="playback-toggle"]');
-    if (!panel || !playback) return null;
-    const panelRect = panel.getBoundingClientRect();
-    const playbackRect = playback.getBoundingClientRect();
-    return {
-      panelBottom: Number(panelRect.bottom.toFixed(1)),
-      playbackTop: Number(playbackRect.top.toFixed(1)),
-      panelHeight: Number(panelRect.height.toFixed(1)),
-    };
+async function verify(browser, url, width, height) {
+  const touch = width !== 1280;
+  const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
+  page.setDefaultTimeout(10000);
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push([width, msg.text()]);
   });
-  assert.ok(layout, `[${contextLabel}] Missing mission-panel or playback-toggle`);
-  assert.ok(
-    layout.panelBottom <= layout.playbackTop + 2,
-    `[${contextLabel}] MissionPanel bottom (${layout.panelBottom}) overlaps PlaybackBar top (${layout.playbackTop})`,
-  );
-}
-
-async function run() {
-  fs.mkdirSync(screenshotDir, { recursive: true });
-  const { server, url } = await startStaticServer(distDir);
-  const browser = await chromium.launch({
-    channel: 'msedge',
-    headless: true,
+  page.on('pageerror', (err) => errors.push([width, err.message]));
+  page.on('response', (res) => {
+    if (res.status() >= 400) errors.push([width, res.status(), res.url()]);
   });
-
-  const consoleErrors = [];
-  const pageErrors = [];
-  const failedResponses = [];
-
-  try {
-    // 1. 桌面橫向 1280x720：M07 子實驗 1–3 與 3 題過關任務完整通關
-    const desktopContext = await browser.newContext({
-      viewport: { width: 1280, height: 720 },
-      hasTouch: false,
-    });
-    const page = await desktopContext.newPage();
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(`[1280x720] ${msg.text()}`);
-      }
-    });
-    page.on('pageerror', (err) => {
-      pageErrors.push(`[1280x720] ${err.message}`);
-    });
-    page.on('response', (res) => {
-      if (res.status() >= 400) {
-        failedResponses.push(`[1280x720] ${res.status()} ${res.url()}`);
-      }
-    });
-
-    await page.goto(url, { waitUntil: 'networkidle' });
-    await page.getByTestId('grade-band-8B').click();
-    await page.getByTestId('module-tab-M07').click();
-    await page.getByTestId('macro-canvas-stage').waitFor({ state: 'visible' });
-
-    assert.equal(
-      await page.getByTestId('playback-toggle').getAttribute('aria-pressed'),
-      'false',
-      'M07 initial playback must be paused',
-    );
-    assert.equal(
-      await page.getByTestId('macro-canvas-stage').getAttribute('data-canvas-theme'),
-      'light',
-      'M07 must use light canvas theme',
-    );
-
-    // 切至過關任務模式，確認不自動播放且任務面板不被底欄遮擋
-    await page.getByTestId('mode-mission').click();
-    await page.getByTestId('mission-panel').waitFor({ state: 'visible' });
-    assert.equal(
-      await page.getByTestId('playback-toggle').getAttribute('aria-pressed'),
-      'false',
-      'Mode switch must not auto-play',
-    );
-    await assertMissionPanelNotOccluded(page, '1280x720 M07-T1');
-
-    // --- 任務 1：子實驗 1 密閉容器小蘇打＋稀鹽酸反應前後記錄 ---
-    const sub1Audit = await assertAllTouchTargetsAndNoOverflow(page, '1280x720 M07 Sub1');
-    await assertCleanScienceText(page, '1280x720 M07 Sub1');
-
-    // 先記錄 0% 密閉質量
-    await page.getByRole('button', { name: '記錄數據' }).click();
-    assert.match(await page.getByTestId('data-point-count').innerText(), /1 筆數據點/);
-
-    // 2x 播放至 100% 完成
-    await page.getByTestId('playback-speed-2').click();
-    await page.getByTestId('playback-toggle').click();
-    await page.getByText('反應完成 · 100%').waitFor({ state: 'visible', timeout: 8000 });
-    await page.getByTestId('playback-toggle').click();
-
-    // 記錄 100% 密閉質量
-    await page.getByRole('button', { name: '記錄數據' }).click();
-    assert.match(await page.getByTestId('data-point-count').innerText(), /2 筆數據點/);
-
-    // 驗證任務 1 通關
-    await page.getByTestId('m07-mission-check-M07-T1').click();
-    assert.match(await page.getByTestId('m07-mission-feedback').innerText(), /過關/);
-    assert.match(await page.getByTestId('m07-mission-progress-badge').innerText(), /已通關 1 \/ 3/);
-
-    await page.screenshot({
-      path: path.join(screenshotDir, 'm07-01-sub1-desktop-1280x720.png'),
-    });
-
-    // --- 任務 2：子實驗 2 獨立平衡至少 2 道反應式 ---
-    await page.getByTestId('mission-card-M07-T2').click();
-    await page.getByTestId('m07-mission-jump-M07-T2').click();
-    const sub2Audit = await assertAllTouchTargetsAndNoOverflow(page, '1280x720 M07 Sub2');
-    await assertCleanScienceText(page, '1280x720 M07 Sub2');
-
-    // 平衡「生成水」：2 H2 + O2 -> 2 H2O
-    await page.getByRole('button', { name: '增加 H2', exact: true }).click();
-    await page.getByRole('button', { name: '增加 H2O', exact: true }).click();
-    assert.match(await page.getByRole('status').innerText(), /平衡，已是最簡整數比/);
-
-    // 平衡「甲烷燃燒」：CH4 + 2 O2 -> CO2 + 2 H2O
-    await page.getByRole('button', { name: /甲烷燃燒/ }).click();
-    await page.getByRole('button', { name: '增加 O2', exact: true }).click();
-    await page.getByRole('button', { name: '增加 H2O', exact: true }).click();
-    assert.match(await page.getByRole('status').innerText(), /平衡，已是最簡整數比/);
-
-    await page.getByTestId('m07-mission-check-M07-T2').click();
-    assert.match(await page.getByTestId('m07-mission-feedback').innerText(), /過關/);
-    assert.match(await page.getByTestId('m07-mission-progress-badge').innerText(), /已通關 2 \/ 3/);
-
-    await page.screenshot({
-      path: path.join(screenshotDir, 'm07-02-sub2-desktop-1280x720.png'),
-    });
-
-    // --- 任務 3：子實驗 3 燃燒、石蕊、氧化還原與活性排序 ---
-    await page.getByTestId('mission-card-M07-T3').click();
-    await page.getByTestId('m07-mission-jump-M07-T3').click();
-    await page.getByTestId('m07-redox-section-a').waitFor({ state: 'visible' });
-    const sub3Audit = await assertAllTouchTargetsAndNoOverflow(page, '1280x720 M07 Sub3');
-    await assertCleanScienceText(page, '1280x720 M07 Sub3');
-
-    // 區塊 A：Mg, Zn, Cu, S 燃燒與石蕊測試
-    for (const sym of ['Mg', 'Zn', 'Cu', 'S']) {
-      await page.getByTestId(`m07-sample-${sym}`).click();
-      await page.getByTestId('m07-burn-btn').click();
-      await page.getByTestId('m07-litmus-btn').click();
-    }
-    assert.match(
-      await page.getByTestId('m07-redox-section-a').innerText(),
-      /藍色石蕊 → 變紅色/,
-    );
-
-    await page.evaluate(() => {
-      const stage = document.querySelector('[data-testid="macro-canvas-stage"]');
-      if (stage) stage.scrollTop = 0;
-    });
-    await page.screenshot({
-      path: path.join(screenshotDir, 'm07-03a-sub3-combustion-1280x720.png'),
-    });
-
-    // 區塊 B：Mg + CO2、C + CuO 與高爐煉鐵演示
-    for (const demo of ['mg_co2', 'c_cuo', 'c_fe2o3']) {
-      await page.getByTestId(`m07-redox-demo-${demo}`).click();
-      await page.getByTestId('m07-run-redox-btn').click();
-    }
-
-    // 排出 Mg > C > Zn > Cu
-    for (const sym of ['Mg', 'C', 'Zn', 'Cu']) {
-      await page.getByTestId(`m07-order-chip-${sym}`).click();
-    }
-    assert.match(await page.getByTestId('m07-order-status').innerText(), /排序正確/);
-
-    await page.getByTestId('m07-mission-check-M07-T3').click();
-    assert.match(await page.getByTestId('m07-mission-feedback').innerText(), /過關/);
-    assert.match(await page.getByTestId('m07-mission-progress-badge').innerText(), /已通關 3 \/ 3/);
-
-    // 切換模式保留過關進度與暫停狀態
-    await page.getByTestId('mode-explore').click();
-    await page.getByTestId('mode-mission').click();
-    assert.match(await page.getByTestId('m07-mission-progress-badge').innerText(), /已通關 3 \/ 3/);
-    assert.equal(
-      await page.getByTestId('playback-toggle').getAttribute('aria-pressed'),
-      'false',
-    );
-    await assertMissionPanelNotOccluded(page, '1280x720 M07-T3');
-
-    await page.getByTestId('m07-activity-order-section').scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: path.join(screenshotDir, 'm07-03b-sub3-redox-1280x720.png'),
-    });
-    await desktopContext.close();
-
-    // 2. 平板橫向 1024x768（真實觸控 tap）
-    const landscapeContext = await browser.newContext({
-      viewport: { width: 1024, height: 768 },
-      hasTouch: true,
-    });
-    const landscapePage = await landscapeContext.newPage();
-    landscapePage.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(`[1024x768] ${msg.text()}`);
-      }
-    });
-    landscapePage.on('pageerror', (err) => {
-      pageErrors.push(`[1024x768] ${err.message}`);
-    });
-
-    await landscapePage.goto(url, { waitUntil: 'networkidle' });
-    await landscapePage.getByTestId('grade-band-8B').tap();
-    await landscapePage.getByTestId('module-tab-M07').tap();
-    await landscapePage.getByTestId('m07-subtab-sub3_redox').tap();
-    await landscapePage.getByTestId('mode-mission').tap();
-    await landscapePage.getByTestId('m07-redox-section-a').waitFor({ state: 'visible' });
-    await landscapePage.getByTestId('m07-burn-btn').tap();
-    await landscapePage.getByTestId('m07-litmus-btn').tap();
-    await assertMissionPanelNotOccluded(landscapePage, '1024x768 M07 Sub3 mission');
-    const landscapeAudit = await assertAllTouchTargetsAndNoOverflow(
-      landscapePage,
-      '1024x768 M07 Sub3',
-    );
-    await assertCleanScienceText(landscapePage, '1024x768 M07 Sub3');
-    await landscapePage.screenshot({
-      path: path.join(screenshotDir, 'm07-04-tablet-landscape-1024x768.png'),
-    });
-    await landscapeContext.close();
-
-    // 3. 平板直向 768x1024（真實觸控 tap）
-    const portraitContext = await browser.newContext({
-      viewport: { width: 768, height: 1024 },
-      hasTouch: true,
-    });
-    const portraitPage = await portraitContext.newPage();
-    portraitPage.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(`[768x1024] ${msg.text()}`);
-      }
-    });
-    portraitPage.on('pageerror', (err) => {
-      pageErrors.push(`[768x1024] ${err.message}`);
-    });
-
-    await portraitPage.goto(url, { waitUntil: 'networkidle' });
-    await portraitPage.getByTestId('grade-band-8B').tap();
-    await portraitPage.getByTestId('module-tab-M07').tap();
-    await portraitPage.getByTestId('m07-subtab-sub2_balance').tap();
-    await portraitPage.getByTestId('mode-mission').tap();
-    const portraitAudit = await assertAllTouchTargetsAndNoOverflow(
-      portraitPage,
-      '768x1024 M07 Sub2',
-    );
-    await assertCleanScienceText(portraitPage, '768x1024 M07 Sub2');
-    await portraitPage.screenshot({
-      path: path.join(screenshotDir, 'm07-05-tablet-portrait-768x1024.png'),
-    });
-    await portraitContext.close();
-
-    assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
-    assert.deepEqual(pageErrors, [], `Page errors: ${pageErrors.join('; ')}`);
-    assert.deepEqual(failedResponses, [], `HTTP >= 400 responses: ${failedResponses.join('; ')}`);
-
-    console.log(
-      JSON.stringify(
-        {
-          status: 'PASS',
-          missionsPassed: ['M07-T1', 'M07-T2', 'M07-T3'],
-          consoleErrors: 0,
-          pageErrors: 0,
-          audits: {
-            desktopSub1: sub1Audit,
-            desktopSub2: sub2Audit,
-            desktopSub3: sub3Audit,
-            tablet1024x768: landscapeAudit,
-            tablet768x1024: portraitAudit,
-          },
-          screenshots: [
-            'tests/e2e/screenshots/m07-01-sub1-desktop-1280x720.png',
-            'tests/e2e/screenshots/m07-02-sub2-desktop-1280x720.png',
-            'tests/e2e/screenshots/m07-03a-sub3-combustion-1280x720.png',
-            'tests/e2e/screenshots/m07-03b-sub3-redox-1280x720.png',
-            'tests/e2e/screenshots/m07-04-tablet-landscape-1024x768.png',
-            'tests/e2e/screenshots/m07-05-tablet-portrait-768x1024.png',
-          ],
-        },
-        null,
-        2,
-      ),
-    );
-  } finally {
-    await browser.close();
-    server.close();
+  const id = (key) => page.getByTestId(key);
+  async function press(...keys) {
+    for (const key of keys) await id(key)[touch ? 'tap' : 'click']();
   }
+  const check = async (key, pattern) => assert.match(await id(key).innerText(), pattern, key);
+
+  const tab = (name) => 'm07-subtab-' + name;
+  const shot = async (name) => inspect(page, name);
+  const waitDone = async (key) => page.locator('[data-testid="' + key + '"][aria-busy="false"]').waitFor();
+  async function submit(n, passed) {
+    await press('drawer-tab-mission', 'mission-card-M07-T' + n, 'm07-mission-check-M07-T' + n);
+    const feedback = await id('m07-mission-feedback').innerText();
+    assert.equal(feedback.startsWith('過關'), passed, feedback);
+    await check('m07-mission-progress-badge', new RegExp((passed ? n : n - 1) + ' / 3'));
+    const box = await id('m07-mission-check-M07-T' + n).boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height <= height, 'mission check visible');
+    if (n === 3 && passed) await shot('mission');
+    await press('right-drawer-close');
+    await id('mission-panel').waitFor({ state: 'hidden' });
+  }
+  if (touch) await page.goto(url + '?unit=M07&sub=1');
+  else {
+    await page.goto(url);
+    await press('unit-catalog-toggle', 'module-tab-M07');
+  }
+  await id('m07-mass-root').waitFor();
+  assert.equal(await id('macro-canvas-stage').getAttribute('data-canvas-theme'), 'light');
+  const mass = async (value) =>
+    assert.equal((await id('m07-mass-reading').textContent()).trim(), value + ' g');
+  await press('m07-mass-gas', 'm07-mass-closed');
+  await mass('100.00');
+  await shot('start');
+  await press('m07-mass-open', 'm07-mass-record');
+  await submit(1, false);
+  await press('m07-mass-closed', 'm07-mass-record', 'playback-step');
+  await page.locator('progress[value="5"]').waitFor();
+  await press('m07-mass-open');
+  await mass('99.90');
+  await press('playback-toggle');
+  await page.waitForFunction(() => document.querySelector('progress')?.value > 30);
+  await shot('gas');
+  await page.locator('progress[value="100"]').waitFor();
+  await mass('98.00');
+  await check('m07-mass-escaped', /2\.00 g/);
+  await press('m07-mass-record');
+  await submit(1, false);
+  await press('m07-mass-closed');
+  await mass('100.00');
+  await press('m07-mass-record');
+  await shot('closed');
+  await submit(1, true);
+  await press('m07-mass-atoms');
+  await shot('atoms');
+  await press('m07-mass-close', 'm07-mass-phenomena');
+  await shot('phenomena');
+  await press('m07-mass-close', 'm07-mass-solid', 'm07-mass-open', 'playback-step');
+  await page.locator('progress[value="5"]').waitFor();
+  await mass('100.00');
+  await press('playback-toggle');
+  await page.waitForFunction(() => document.querySelector('progress')?.value > 60);
+  await mass('100.00');
+  await shot('solid');
+  await press('playback-reset', 'drawer-tab-mission');
+  await check('m07-mission-progress-badge', /1 \/ 3/);
+  await press('mission-card-M07-T2', 'm07-mission-jump-M07-T2', 'right-drawer-close');
+  await id('m07-equation-0').waitFor();
+  await shot('balance');
+  const adjust = async (formula, n = 1) => {
+    for (let i = 0; i < Math.abs(n); i++)
+      await page
+        .getByRole('button', { name: (n > 0 ? '增加 ' : '減少 ') + formula, exact: true })
+        [touch ? 'tap' : 'click']();
+  };
+  await adjust('H2');
+  await adjust('H2O');
+  await check('m07-balance-status', /已是最簡/);
+  await shot('water');
+  await adjust('H2', 2);
+  await adjust('O2');
+  await adjust('H2O', 2);
+  await check('m07-balance-status', /約分/);
+  await adjust('H2', -2);
+  await adjust('O2', -1);
+  await adjust('H2O', -2);
+  await submit(2, false);
+  await press('m07-equation-1');
+  await adjust('O2');
+  await adjust('H2O');
+  await check('m07-balance-status', /已是最簡/);
+  await submit(2, true);
+  await press('m07-equation-2');
+  await adjust('H2', 2);
+  await adjust('NH3');
+  await check('m07-balance-status', /已是最簡/);
+  await press('m07-equation-3');
+  await adjust('Mg');
+  await adjust('MgO');
+  await check('m07-balance-status', /已是最簡/);
+  await press('m07-equation-4');
+  await adjust('HCl');
+  await check('m07-balance-status', /已是最簡/);
+  await shot('carbonate');
+  await press(tab('sub3_redox'), 'm07-redox-tab-a');
+  assert.ok(await id('m07-litmus-btn').isDisabled());
+  await shot('heat');
+  await press('m07-burn-btn', tab('sub2_balance'), tab('sub3_redox'));
+  await waitDone('m07-burn-btn');
+  assert.ok(await id('m07-litmus-btn').isDisabled());
+  for (const symbol of ['Mg', 'Zn', 'Cu', 'S']) {
+    await press('m07-sample-' + symbol);
+    if (symbol === 'Mg') await page.getByRole('button', { name: '點燈芯加熱' })[touch ? 'tap' : 'click']();
+    else await press('m07-burn-btn');
+    if (symbol === 'Mg') {
+      await page.waitForTimeout(950);
+      await shot('burn');
+    }
+    await waitDone('m07-burn-btn');
+    await press('m07-litmus-btn');
+    await check('m07-redox-section-a', symbol === 'Mg' ? /變藍/ : symbol === 'S' ? /變紅/ : /難溶/);
+  }
+  await shot('litmus');
+  await press('m07-redox-tab-b');
+  for (const demo of ['mg_co2', 'c_cuo', 'c_fe2o3']) {
+    await press('m07-redox-demo-' + demo, 'm07-run-redox-btn');
+    await waitDone('m07-run-redox-btn');
+    await shot(demo);
+  }
+  await press('m07-redox-tab-c');
+  for (const sym of ['Zn', 'C', 'Mg', 'Cu']) await press('m07-order-chip-' + sym);
+  assert.doesNotMatch(await id('m07-order-status').innerText(), /排序正確/);
+  await submit(3, false);
+  await press('m07-clear-order-btn');
+  for (const sym of ['Mg', 'C', 'Zn', 'Cu']) await press('m07-order-chip-' + sym);
+  await check('m07-order-status', /排序正確/);
+  await shot('order');
+  await submit(3, true);
+  await page.close();
+  console.log('M07', width, height, 'complete', JSON.stringify(errors.slice(0, 3)));
 }
 
-run().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+const server = await preview({ root: projectRoot, preview: { host: '127.0.0.1', port: 0 } });
+const browser = await chromium.launch({ channel: 'msedge' });
+try {
+  for (const [width, height] of [
+    [1280, 720],
+    [1024, 768],
+    [768, 1024],
+  ]) {
+    await verify(browser, server.resolvedUrls.local[0], width, height);
+  }
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ status: 'PASS', screenshots }, null, 2));
+} finally {
+  await browser.close();
+  server.httpServer.close();
+}
