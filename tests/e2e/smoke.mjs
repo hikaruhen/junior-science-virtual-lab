@@ -25,7 +25,7 @@ const FORBIDDEN_TEXT_REGEX =
   /(翰林|康軒|南一|龍騰|部編|課本|習作|頁碼|P\.\d+|p\.\d+|CH\d|第[一二三四五六七八九十\d]+章|2上|2下|3上|3下)/i;
 
 const DARK_EXCEPTION_MODULES = new Set(['M03', 'M04', 'M13']);
-const STATIC_INITIAL_MODULES = new Set(['M01', 'M04', 'M08', 'M09', 'M10']);
+const STATIC_INITIAL_MODULES = new Set(['M01', 'M04', 'M06', 'M08', 'M09', 'M10']);
 const MICRO_SYNC_MODULES = new Set(['M02', 'M05', 'M07', 'M08', 'M09']);
 
 const ALL_MODULES = [

@@ -189,3 +189,43 @@
     font-size: 12px;
   }
 }
+.m6-oxide-stage {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 720 / 342;
+}
+.m6-oxide-stage > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  text-anchor: middle;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.m6-heater-hit {
+  position: absolute;
+  left: 25.14%;
+  top: 62.3%;
+  transform: translate(-50%, -50%);
+  width: 12%;
+  height: 20%;
+  min-width: 44px;
+  min-height: 44px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.m6-heater-hit:hover,
+.m6-heater-hit:focus-visible {
+  border-color: #bd641e;
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+@media (min-width: 521px) and (min-height: 581px) {
+  .m6-device:has(.m6-oxide-stage) { container-type: size; }
+  .m6-oxide-stage { width: min(100%, 210.52cqh); }
+}

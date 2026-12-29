@@ -70,7 +70,7 @@ const SUB_EXPERIMENT_TABS: readonly SubExpTabMeta[] = [
   {
     id: 'sub3_periodic_molecules',
     title: '週期表與分子',
-    subtitle: '重理解同族規律不強求死背、鹼金屬水中活性比較與常見分子／晶格拼裝',
+    subtitle: '同族規律、鹼金屬遇水反應、分子與晶格模型比較',
   },
 ] as const;
 

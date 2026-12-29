@@ -1,6 +1,7 @@
+import { DraggableSample, SampleModel } from './SampleModel';
 import { AlkaliWaterScene } from './AlkaliWaterScene';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Atom, ClipboardPlus, Droplets, Grid2x2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Atom, ClipboardPlus, Droplets, Grid2x2, RotateCcw } from 'lucide-react';
 import { physicalValue, type DataPoint, type PlayIntentState } from '../../types/simulation';
 import {
   ELEMENTS_FIRST_20,
@@ -37,66 +38,6 @@ export interface SubExpPeriodicMoleculesProps {
   onRecordDataPoint?: (point: DataPoint) => void;
   onObservationChange?: (obs: SubExpPeriodicMoleculesObservation) => void;
 }
-
-type AtomBallSymbol = 'H' | 'O' | 'C' | 'Na' | 'Cl';
-
-interface AtomBallSpec {
-  symbol: AtomBallSymbol;
-  nameZh: string;
-  fillHex: string;
-  strokeHex: string;
-  textHex: string;
-  radius: number;
-  maxCount: number;
-}
-
-const ATOM_BALL_SPECS: readonly AtomBallSpec[] = [
-  {
-    symbol: 'H',
-    nameZh: '氫原子 H',
-    fillHex: '#f8fafc',
-    strokeHex: '#475569',
-    textHex: '#0f172a',
-    radius: 15,
-    maxCount: 6,
-  },
-  {
-    symbol: 'O',
-    nameZh: '氧原子 O',
-    fillHex: '#dc2626',
-    strokeHex: '#991b1b',
-    textHex: '#ffffff',
-    radius: 21,
-    maxCount: 4,
-  },
-  {
-    symbol: 'C',
-    nameZh: '碳原子 C',
-    fillHex: '#334155',
-    strokeHex: '#0f172a',
-    textHex: '#ffffff',
-    radius: 22,
-    maxCount: 4,
-  },
-  {
-    symbol: 'Na',
-    nameZh: '鈉離子 Na⁺',
-    fillHex: '#7c3aed',
-    strokeHex: '#5b21b6',
-    textHex: '#ffffff',
-    radius: 21,
-    maxCount: 4,
-  },
-  {
-    symbol: 'Cl',
-    nameZh: '氯離子 Cl⁻',
-    fillHex: '#16a34a',
-    strokeHex: '#166534',
-    textHex: '#ffffff',
-    radius: 23,
-    maxCount: 4,
-  },
-] as const;
 
 const MAIN_GROUPS: ReadonlyArray<{
   group: number;
@@ -136,10 +77,6 @@ const GROUP_RULE_NOTES: Readonly<Record<number, string>> = {
   18: '第 18 族鈍氣（He 最外層 2 個全滿，Ne、Ar 最外層 8 個八隅體）最外層電子已達穩定組態，化學性質極安定。',
 };
 
-function createEmptyAtomCounts(): Record<AtomBallSymbol, number> {
-  return { H: 0, O: 0, C: 0, Na: 0, Cl: 0 };
-}
-
 function getMetallicityCardStyle(
   metallicity: ElementRecord['metallicity'],
   isSelected: boolean,
@@ -169,12 +106,6 @@ function getMetallicityLabelZh(metallicity: ElementRecord['metallicity']): strin
   }
 }
 
-interface DragAtomSession {
-  symbol: AtomBallSymbol;
-  clientX: number;
-  clientY: number;
-}
-
 export function SubExpPeriodicMolecules({
   playIntent,
   resetCounter = 0,
@@ -195,20 +126,19 @@ export function SubExpPeriodicMolecules({
   const [testedAlkaliMetals, setTestedAlkaliMetals] = useState<AlkaliMetalSymbol[]>([]);
   const [unknownAssignedGroup, setUnknownAssignedGroup] = useState<number | null>(null);
 
-  const [atomCounts, setAtomCounts] = useState<Record<AtomBallSymbol, number>>(() => createEmptyAtomCounts());
+  const [modelSelected, setModelSelected] = useState(false);
   const [completedMoleculeTargets, setCompletedMoleculeTargets] = useState<M06TargetSpeciesId[]>([]);
   const [containerSpecies, setContainerSpecies] = useState<M06TargetSpeciesId[]>(['O2']);
   const [containerGuess, setContainerGuess] = useState<MatterMacroCategory | null>(null);
 
   // 3. ephemeral
-  const [dragAtom, setDragAtom] = useState<DragAtomSession | null>(null);
-  const [dragHoverCanvas, setDragHoverCanvas] = useState<boolean>(false);
+  const [overBox, setOverBox] = useState(false);
+  const sampleBox = useRef<HTMLDivElement>(null);
   const [recordedNotice, setRecordedNotice] = useState<string | null>(null);
 
   const scroller = useRef<HTMLDivElement>(null);
   const [trial, setTrial] = useState(0);
   const [measured, setMeasured] = useState<string[]>([]);
-  const molCanvasRef = useRef<SVGSVGElement | null>(null);
   const prevResetRef = useRef<number>(Math.max(resetCounter, playIntent?.resetCounter ?? 0));
 
   const combinedResetCounter = Math.max(resetCounter, playIntent?.resetCounter ?? 0);
@@ -217,8 +147,7 @@ export function SubExpPeriodicMolecules({
       prevResetRef.current = combinedResetCounter;
       setSelectedAtomicNumber(11);
       setMeasured([]);
-      setDragAtom(null);
-      setDragHoverCanvas(false);
+      setOverBox(false);
       setSelectedAlkaliSymbol('Li');
       setWaterTempC(25);
       setUsePhenolphthalein(true);
@@ -227,7 +156,7 @@ export function SubExpPeriodicMolecules({
       setTestedAlkaliMetals([]);
       setUnknownAssignedGroup(null);
       setActiveMoleculeTargetId('H2O');
-      setAtomCounts(createEmptyAtomCounts());
+      setModelSelected(false);
       setCompletedMoleculeTargets([]);
       setContainerSpecies(['O2']);
       setContainerGuess(null);
@@ -275,11 +204,14 @@ export function SubExpPeriodicMolecules({
     [activeMoleculeTargetId],
   );
 
+  const atomCounts = useMemo(
+    () => (modelSelected ? activeTargetSpec.expectedUnitAtoms : {}),
+    [modelSelected, activeTargetSpec],
+  );
   const moleculeValidation = useMemo(
     () => validateMoleculeAssembly(activeMoleculeTargetId, atomCounts),
     [activeMoleculeTargetId, atomCounts],
   );
-
   const containerClassification = useMemo(
     () => classifyParticleContainer(containerSpecies),
     [containerSpecies],
@@ -359,56 +291,12 @@ export function SubExpPeriodicMolecules({
     setRecordedNotice(`已記錄${alkaliReaction.nameZh}的反應`);
   };
 
-  const adjustAtomCount = useCallback((symbol: AtomBallSymbol, delta: number) => {
-    const spec = ATOM_BALL_SPECS.find((s) => s.symbol === symbol);
-    const maxCount = spec?.maxCount ?? 6;
-    setAtomCounts((prev) => ({
-      ...prev,
-      [symbol]: Math.max(0, Math.min(maxCount, prev[symbol] + delta)),
-    }));
-    setRecordedNotice(null);
-  }, []);
-
-  const isInsideMolCanvas = useCallback((clientX: number, clientY: number): boolean => {
-    const svg = molCanvasRef.current;
-    if (!svg) return false;
-    const rect = svg.getBoundingClientRect();
-    return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
-  }, []);
-
-  useEffect(() => {
-    if (!dragAtom) return;
-    const handleMove = (e: PointerEvent) => {
-      setDragAtom((prev) => (prev ? { ...prev, clientX: e.clientX, clientY: e.clientY } : null));
-      setDragHoverCanvas(isInsideMolCanvas(e.clientX, e.clientY));
-    };
-    const handleUp = (e: PointerEvent) => {
-      if (e.isPrimary && isInsideMolCanvas(e.clientX, e.clientY)) {
-        adjustAtomCount(dragAtom.symbol, 1);
-      }
-      setDragAtom(null);
-      setDragHoverCanvas(false);
-    };
-    function cancel() {
-      setDragAtom(null);
-      setDragHoverCanvas(false);
-    }
-    window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', handleUp);
-    window.addEventListener('pointercancel', cancel);
-    return () => {
-      window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', handleUp);
-      window.removeEventListener('pointercancel', cancel);
-    };
-  }, [dragAtom, adjustAtomCount, isInsideMolCanvas]);
-
   const handleSelectMoleculeTarget = (id: M06TargetSpeciesId) => {
     setActiveMoleculeTargetId(id);
-    setAtomCounts(createEmptyAtomCounts());
+    setModelSelected(true);
+    setOverBox(false);
     setRecordedNotice(null);
   };
-
   const handleAddAssembledToContainer = () => {
     if (!moleculeValidation.isValid) return;
     setContainerSpecies((prev) => [...prev, activeMoleculeTargetId]);
@@ -434,8 +322,6 @@ export function SubExpPeriodicMolecules({
   const showAlkali = sectionView === 'all' || sectionView === 'alkali';
   const showMolecules = sectionView === 'all' || sectionView === 'molecules';
 
-  const draggedSpec = dragAtom ? (ATOM_BALL_SPECS.find((s) => s.symbol === dragAtom.symbol) ?? null) : null;
-
   const switchView = (view: typeof sectionView) => {
     setSectionView(view);
     setRecordedNotice(null);
@@ -453,32 +339,16 @@ export function SubExpPeriodicMolecules({
     'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,32%)] rounded-2xl border border-slate-200 bg-white p-4';
   const side = 'flex flex-col gap-3 rounded-2xl bg-slate-50 p-4';
   const heading = 'text-lg font-bold text-slate-900';
-  const isSalt = activeMoleculeTargetId === 'NaCl';
-  const shownBalls = ATOM_BALL_SPECS.filter((spec) => isSalt === ['Na', 'Cl'].includes(spec.symbol));
   const rateMax = Math.max(...orderedAlkaliCompare.map((item) => item.hydrogenRateMlPerSec ?? 0), 1);
+  const isSalt = activeMoleculeTargetId === 'NaCl';
   return (
     <div data-testid="m06-sub3-root" className="flex flex-1 min-h-0 flex-col gap-2 text-sm text-slate-700">
-      {dragAtom && draggedSpec && (
-        <div
-          aria-hidden="true"
-          className="fixed z-50 pointer-events-none grid place-items-center w-12 h-12 rounded-full border-2 font-bold -translate-x-1/2 -translate-y-1/2 shadow-lg"
-          style={{
-            left: dragAtom.clientX,
-            top: dragAtom.clientY,
-            color: draggedSpec.textHex,
-            background: draggedSpec.fillHex,
-            borderColor: draggedSpec.strokeHex,
-          }}
-        >
-          {draggedSpec.symbol}
-        </div>
-      )}
       <div className="flex items-center flex-wrap gap-2">
         {(
           [
             ['periodic', '找元素', Grid2x2],
             ['alkali', '金屬碰水', Droplets],
-            ['molecules', '拼分子與晶格', Atom],
+            ['molecules', '分子與晶格', Atom],
             ['all', '全覽', null],
           ] as const
         ).map(([id, label, Icon]) => (
@@ -780,454 +650,129 @@ export function SubExpPeriodicMolecules({
           </section>
         )}
         {showMolecules && (
-          <section className={split} data-testid="m06-sub3-block-b">
-            <div className="min-w-0 space-y-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className={heading + ' mr-auto'}>選一種來拼</h3>
-                {M06_MOLECULE_TARGETS.map((target) => (
-                  <button
-                    key={target.id}
-                    data-testid={'m06-mol-target-' + target.id}
-                    className={option(target.id === activeMoleculeTargetId)}
-                    aria-pressed={target.id === activeMoleculeTargetId}
-                    onClick={() => handleSelectMoleculeTarget(target.id)}
-                  >
-                    {completedMoleculeTargets.includes(target.id) ? '✓ ' : ''}
-                    {target.formulaDisplay}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-3 flex-wrap items-center">
-                <div className="space-y-3">
-                  <b>點選或拖入{isSalt ? '離子' : '原子'}</b>
-                  {shownBalls.map((spec) => (
-                    <div key={spec.symbol} className="flex items-center gap-1.5">
+          <section
+            className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-3"
+            data-testid="m06-sub3-block-b"
+          >
+            <div className="grid grid-cols-5 gap-1 sm:gap-2">
+              {M06_MOLECULE_TARGETS.map((target) => (
+                <button
+                  key={target.id}
+                  data-testid={'m06-mol-target-' + target.id}
+                  className={
+                    option(modelSelected && target.id === activeMoleculeTargetId) + ' !px-1 flex-wrap !gap-1'
+                  }
+                  aria-pressed={modelSelected && target.id === activeMoleculeTargetId}
+                  onClick={() => handleSelectMoleculeTarget(target.id)}
+                >
+                  <b className="text-lg">{target.id === 'NaCl' ? 'NaCl' : target.formulaDisplay}</b>
+                  <span className="hidden sm:inline">{target.nameZh.replace(/分子|晶格/, '')}</span>
+                </button>
+              ))}
+            </div>
+            <div className="grid gap-3 min-[600px]:grid-cols-[minmax(0,1fr)_minmax(245px,40%)]">
+              <div className="flex flex-col justify-center items-center gap-2 rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 p-3">
+                {modelSelected ? (
+                  <>
+                    <h3 className={heading} data-testid="m06-mol-validation-feedback" aria-live="polite">
+                      {activeTargetSpec.nameZh} · {isSalt ? 'NaCl' : activeTargetSpec.formulaDisplay}
+                    </h3>
+                    <DraggableSample
+                      key={activeMoleculeTargetId}
+                      id={activeMoleculeTargetId}
+                      name={activeTargetSpec.nameZh}
+                      box={sampleBox}
+                      onHover={setOverBox}
+                      onAdd={handleAddAssembledToContainer}
+                    />
+                    <p className="font-semibold text-center">
+                      {isSalt ? '晶格局部 · Na⁺ 與 Cl⁻ 以 1 : 1 交替排列' : activeTargetSpec.geometryLabelZh}
+                    </p>
+                    <div className="flex flex-wrap justify-center gap-2">
                       <button
-                        style={{ background: spec.fillHex, borderColor: spec.strokeHex, color: spec.textHex }}
-                        className="h-12 w-12 rounded-full shadow-sm border-2 font-bold touch-none cursor-grab"
-                        aria-label={'加入' + spec.nameZh}
-                        data-testid={'m06-atom-drag-' + spec.symbol}
-                        onPointerDown={(e) => {
-                          if (e.isPrimary && e.button === 0) {
-                            if (e.currentTarget.hasPointerCapture(e.pointerId))
-                              e.currentTarget.releasePointerCapture(e.pointerId);
-                            setDragAtom({ symbol: spec.symbol, clientX: e.clientX, clientY: e.clientY });
-                          }
-                        }}
-                        onClick={() => adjustAtomCount(spec.symbol, 1)}
+                        data-testid="m06-add-to-container"
+                        className={primary}
+                        onClick={handleAddAssembledToContainer}
                       >
-                        {spec.nameZh.split(' ')[1]}
+                        拖曳模型或點此放入樣本盒
                       </button>
                       <button
+                        data-testid="m06-mol-record-btn"
                         className={option()}
-                        disabled={atomCounts[spec.symbol] === 0}
-                        data-testid={'m06-atom-minus-' + spec.symbol}
-                        aria-label={'移除' + spec.nameZh}
-                        onClick={() => adjustAtomCount(spec.symbol, -1)}
+                        onClick={handleRecordMoleculeToTable}
                       >
-                        <Minus size={16} />
-                      </button>
-                      <strong
-                        className="w-6 text-lg text-center"
-                        data-testid={'m06-atom-count-' + spec.symbol}
-                      >
-                        {atomCounts[spec.symbol]}
-                      </strong>
-                      <button
-                        className={option()}
-                        disabled={atomCounts[spec.symbol] >= spec.maxCount}
-                        data-testid={'m06-atom-plus-' + spec.symbol}
-                        aria-label={'增加' + spec.nameZh}
-                        onClick={() => adjustAtomCount(spec.symbol, 1)}
-                      >
-                        <Plus size={16} />
+                        <ClipboardPlus size={16} /> 記錄
                       </button>
                     </div>
-                  ))}
-                </div>
-                <div className="min-w-[220px] flex-1 rounded-2xl bg-teal-50/60 text-center py-2">
-                  <strong className="text-lg text-teal-900">
-                    {activeTargetSpec.nameZh} · {activeTargetSpec.formulaDisplay}
-                  </strong>
-                  <svg
-                    ref={molCanvasRef}
-                    viewBox="0 0 280 196"
-                    data-testid="m06-molecule-canvas"
-                    role="img"
-                    aria-label={activeTargetSpec.nameZh + '組裝盤'}
-                    className={'h-[185px] w-full rounded-xl ' + (dragHoverCanvas ? 'bg-teal-100' : '')}
-                  >
-                    {/* 有效分子／晶格鍵結視覺化 */}
-                    {moleculeValidation.isValid ? (
-                      activeMoleculeTargetId === 'H2O' ? (
-                        <g>
-                          <line
-                            x1="140"
-                            y1="92"
-                            x2="88"
-                            y2="132"
-                            stroke="#475569"
-                            strokeWidth="5"
-                            strokeLinecap="round"
-                          />
-                          <line
-                            x1="140"
-                            y1="92"
-                            x2="192"
-                            y2="132"
-                            stroke="#475569"
-                            strokeWidth="5"
-                            strokeLinecap="round"
-                          />
-                          <circle cx="140" cy="92" r="28" fill="#dc2626" stroke="#991b1b" strokeWidth="2" />
-                          <text
-                            x="140"
-                            y="97"
-                            textAnchor="middle"
-                            fontSize="14"
-                            fontWeight="800"
-                            fill="#ffffff"
-                          >
-                            O
-                          </text>
-                          <circle cx="88" cy="132" r="18" fill="#f8fafc" stroke="#475569" strokeWidth="2" />
-                          <text
-                            x="88"
-                            y="137"
-                            textAnchor="middle"
-                            fontSize="12"
-                            fontWeight="800"
-                            fill="#0f172a"
-                          >
-                            H
-                          </text>
-                          <circle cx="192" cy="132" r="18" fill="#f8fafc" stroke="#475569" strokeWidth="2" />
-                          <text
-                            x="192"
-                            y="137"
-                            textAnchor="middle"
-                            fontSize="12"
-                            fontWeight="800"
-                            fill="#0f172a"
-                          >
-                            H
-                          </text>
-                        </g>
-                      ) : activeMoleculeTargetId === 'CO2' ? (
-                        <g>
-                          <line x1="72" y1="100" x2="140" y2="100" stroke="#475569" strokeWidth="6" />
-                          <line x1="140" y1="100" x2="208" y2="100" stroke="#475569" strokeWidth="6" />
-                          <circle cx="72" cy="100" r="24" fill="#dc2626" stroke="#991b1b" strokeWidth="2" />
-                          <text
-                            x="72"
-                            y="105"
-                            textAnchor="middle"
-                            fontSize="13"
-                            fontWeight="800"
-                            fill="#ffffff"
-                          >
-                            O
-                          </text>
-                          <circle cx="140" cy="100" r="26" fill="#334155" stroke="#0f172a" strokeWidth="2" />
-                          <text
-                            x="140"
-                            y="105"
-                            textAnchor="middle"
-                            fontSize="14"
-                            fontWeight="800"
-                            fill="#ffffff"
-                          >
-                            C
-                          </text>
-                          <circle cx="208" cy="100" r="24" fill="#dc2626" stroke="#991b1b" strokeWidth="2" />
-                          <text
-                            x="208"
-                            y="105"
-                            textAnchor="middle"
-                            fontSize="13"
-                            fontWeight="800"
-                            fill="#ffffff"
-                          >
-                            O
-                          </text>
-                        </g>
-                      ) : activeMoleculeTargetId === 'O2' ? (
-                        <g>
-                          <line x1="104" y1="105" x2="176" y2="105" stroke="#475569" strokeWidth="6" />
-                          <circle cx="104" cy="105" r="26" fill="#dc2626" stroke="#991b1b" strokeWidth="2" />
-                          <text
-                            x="104"
-                            y="110"
-                            textAnchor="middle"
-                            fontSize="14"
-                            fontWeight="800"
-                            fill="#ffffff"
-                          >
-                            O
-                          </text>
-                          <circle cx="176" cy="105" r="26" fill="#dc2626" stroke="#991b1b" strokeWidth="2" />
-                          <text
-                            x="176"
-                            y="110"
-                            textAnchor="middle"
-                            fontSize="14"
-                            fontWeight="800"
-                            fill="#ffffff"
-                          >
-                            O
-                          </text>
-                        </g>
-                      ) : activeMoleculeTargetId === 'CH4' ? (
-                        <g>
-                          {[
-                            [140, 48],
-                            [140, 162],
-                            [82, 105],
-                            [198, 105],
-                          ].map(([hx, hy], idx) => (
-                            <g key={`ch4-h-${idx}`}>
-                              <line x1="140" y1="105" x2={hx} y2={hy} stroke="#475569" strokeWidth="4.5" />
-                              <circle
-                                cx={hx}
-                                cy={hy}
-                                r="17"
-                                fill="#f8fafc"
-                                stroke="#475569"
-                                strokeWidth="2"
-                              />
-                              <text
-                                x={hx}
-                                y={hy + 4}
-                                textAnchor="middle"
-                                fontSize="12"
-                                fontWeight="800"
-                                fill="#0f172a"
-                              >
-                                H
-                              </text>
-                            </g>
-                          ))}
-                          <circle cx="140" cy="105" r="25" fill="#334155" stroke="#0f172a" strokeWidth="2" />
-                          <text
-                            x="140"
-                            y="110"
-                            textAnchor="middle"
-                            fontSize="14"
-                            fontWeight="800"
-                            fill="#ffffff"
-                          >
-                            C
-                          </text>
-                        </g>
-                      ) : (
-                        // 用交替填色的晶格切面表示延伸排列，避免將一對離子誤看成分子。
-                        <g>
-                          {Array.from({ length: 16 }, (_, idx) => {
-                            const row = Math.floor(idx / 4);
-                            const col = idx % 4;
-                            const sodium = (row + col) % 2 === 0;
-                            const x = 74 + col * 44;
-                            const y = 32 + row * 44;
-                            const populated = idx < 2 * atomCounts.Na;
-                            return (
-                              <g key={idx} opacity={populated ? 1 : 0.25}>
-                                <circle
-                                  cx={x}
-                                  cy={y}
-                                  r={sodium ? 17 : 21}
-                                  fill={sodium ? '#7c3aed' : '#15803d'}
-                                />
-                                <text
-                                  x={x}
-                                  y={y + 4}
-                                  fontSize="12"
-                                  fontWeight="bold"
-                                  textAnchor="middle"
-                                  fill="white"
-                                >
-                                  {sodium ? 'Na⁺' : 'Cl⁻'}
-                                </text>
-                              </g>
-                            );
-                          })}
-                        </g>
-                      )
-                    ) : (
-                      // 尚未完成或比例不符時，呈現已放入的自由原子球
-                      <g>
-                        {(() => {
-                          const balls: AtomBallSpec[] = [];
-                          for (const spec of ATOM_BALL_SPECS) {
-                            for (let i = 0; i < atomCounts[spec.symbol]; i++) {
-                              balls.push(spec);
-                            }
-                          }
-                          if (balls.length === 0) {
-                            return (
-                              <text
-                                x="140"
-                                y="108"
-                                textAnchor="middle"
-                                fontSize="12"
-                                fontWeight="700"
-                                fill="#64748b"
-                              >
-                                拖到這裡或點選 ＋
-                              </text>
-                            );
-                          }
-                          return balls.map((spec, idx) => {
-                            const col = idx % 5;
-                            const row = Math.floor(idx / 5);
-                            const x = 44 + col * 48;
-                            const y = 42 + row * 50;
-                            return (
-                              <g key={`placed-${spec.symbol}-${idx}`}>
-                                <circle
-                                  cx={x}
-                                  cy={y}
-                                  r={spec.radius * 0.82}
-                                  fill={spec.fillHex}
-                                  stroke={spec.strokeHex}
-                                  strokeWidth="1.8"
-                                />
-                                <text
-                                  x={x}
-                                  y={y + 4}
-                                  textAnchor="middle"
-                                  fontSize="11"
-                                  fontWeight="800"
-                                  fill={spec.textHex}
-                                >
-                                  {spec.nameZh.split(' ')[1]}
-                                </text>
-                              </g>
-                            );
-                          });
-                        })()}
-                      </g>
-                    )}
-                  </svg>
-                  <p className="text-xs">
-                    {isSalt
-                      ? '淡色表示延伸的晶格，Na⁺ 與 Cl⁻ 比例為 1 : 1'
-                      : activeTargetSpec.geometryLabelZh.split('（')[0] + ' · 平面示意'}
-                  </p>
-                </div>
+                  </>
+                ) : (
+                  <h3 className={heading + ' py-10 text-center'}>點選上方化學式，看看粒子如何排列</h3>
+                )}
               </div>
-              <p
-                data-testid="m06-mol-validation-feedback"
-                role="status"
-                className="text-teal-900 font-semibold"
+              <div
+                ref={sampleBox}
+                className={side + (overBox ? ' ring-4 ring-inset ring-teal-600 !bg-teal-50' : '')}
+                data-testid="m06-container-panel"
               >
-                {isSalt && !moleculeValidation.isValid
-                  ? '加入相同數量的鈉離子與氯離子。'
-                  : moleculeValidation.feedbackZh}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  data-testid="m06-mol-clear"
-                  className={option()}
-                  onClick={() => handleSelectMoleculeTarget(activeMoleculeTargetId)}
-                >
-                  <RotateCcw size={16} />
-                  重拼
-                </button>
-                <button
-                  data-testid="m06-mol-record-btn"
-                  className={option()}
-                  onClick={handleRecordMoleculeToTable}
-                >
-                  <ClipboardPlus size={16} />
-                  記錄
-                </button>
-                <button
-                  data-testid="m06-add-to-container"
-                  className={primary}
-                  disabled={!moleculeValidation.isValid}
-                  onClick={handleAddAssembledToContainer}
-                >
-                  放入樣本盒 →
-                </button>
-              </div>
-            </div>
-            <div className={side} data-testid="m06-container-panel">
-              <div className="flex justify-between items-center">
-                <h4 className={heading}>樣本盒</h4>
-                <button
-                  data-testid="m06-container-clear"
-                  className={option()}
-                  onClick={() => {
-                    setContainerSpecies([]);
-                    setContainerGuess(null);
-                  }}
-                >
-                  清空
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-white min-h-[88px] max-h-32 overflow-auto">
-                {containerSpecies.length === 0
-                  ? '放入拼好的樣本，或選下方範例'
-                  : containerSpecies.map((id, i) => (
-                      <span
-                        key={i}
-                        className="rounded-xl py-2 px-3 bg-teal-50 text-lg font-bold text-teal-900"
-                      >
-                        {getMoleculeTargetSpec(id).formulaDisplay}
-                      </span>
-                    ))}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {(
-                  [
-                    ['o2', '只放 O₂', ['O2', 'O2']],
-                    ['h2o', '只放 H₂O', ['H2O', 'H2O']],
-                    ['mix', '兩種都放', ['O2', 'H2O']],
-                  ] as const
-                ).map(([id, label, sample]) => (
+                <div className="flex justify-between items-center">
+                  <h4 className={heading}>樣本盒 · {containerSpecies.length} 份</h4>
                   <button
-                    key={id}
-                    className={option() + ' !px-2'}
-                    data-testid={'m06-container-preset-' + id}
+                    data-testid="m06-container-clear"
+                    className={option()}
                     onClick={() => {
-                      setContainerSpecies([...sample]);
+                      setContainerSpecies([]);
                       setContainerGuess(null);
+                      setRecordedNotice(null);
                     }}
                   >
-                    {label}
+                    清空
                   </button>
-                ))}
+                </div>
+                <div
+                  data-testid="m06-container-drop"
+                  className="grid grid-cols-3 gap-1 rounded-xl bg-white min-h-[92px] max-h-36 overflow-auto border-2 border-dashed border-teal-300"
+                >
+                  {!containerSpecies.length && <span className="col-span-3 place-self-center">拖入模型</span>}
+                  {containerSpecies.map((id, i) => (
+                    <span key={i} className="flex flex-col items-center font-bold text-teal-950">
+                      <span className="h-14 w-full">
+                        <SampleModel id={id} />
+                      </span>
+                      {id === 'NaCl' ? id : getMoleculeTargetSpec(id).formulaDisplay}
+                    </span>
+                  ))}
+                </div>
+                <b>盒中物質屬於哪一類？</b>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['pure_element', '元素'],
+                      ['pure_compound', '化合物'],
+                      ['mixture', '混合物'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      className={option(containerGuess === id) + ' !px-1'}
+                      disabled={!containerSpecies.length}
+                      data-testid={'m06-container-guess-' + id}
+                      onClick={() => setContainerGuess(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p data-testid="m06-container-classification-result" role="status">
+                  {!containerGuess
+                    ? '想想看，這裡是純物質還是混合物？'
+                    : containerGuess === containerClassification.category
+                      ? '判斷正確！' +
+                        containerClassification.categoryZh +
+                        '。' +
+                        containerClassification.explanationZh
+                      : '再想一想，先數數有幾種物質。'}
+                </p>
               </div>
-              <b>盒中物質屬於哪一類？</b>
-              <div className="grid grid-cols-3 gap-1">
-                {(
-                  [
-                    ['pure_element', '元素'],
-                    ['pure_compound', '化合物'],
-                    ['mixture', '混合物'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    className={option(containerGuess === id) + ' !px-1'}
-                    disabled={!containerSpecies.length}
-                    data-testid={'m06-container-guess-' + id}
-                    onClick={() => setContainerGuess(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <p data-testid="m06-container-classification-result" role="status">
-                {!containerGuess
-                  ? '想想看，這裡是純物質還是混合物？'
-                  : containerGuess === containerClassification.category
-                    ? '判斷正確！' +
-                      containerClassification.categoryZh +
-                      '。' +
-                      containerClassification.explanationZh
-                    : '再想一想，先數數有幾種物質。'}
-              </p>
             </div>
           </section>
         )}

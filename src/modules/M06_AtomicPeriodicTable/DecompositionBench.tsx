@@ -339,11 +339,13 @@ export function OxideBench({
   running,
   speed,
   tested,
+  onHeaterToggle,
 }: {
   result: HgODecompositionResult;
   running: boolean;
   speed: number;
   tested: boolean;
+  onHeaterToggle: () => void;
 }) {
   const id = useId();
   const f = result.reactionFraction;
@@ -373,159 +375,172 @@ export function OxideBench({
         </>
       }
     >
-      <svg viewBox="0 0 720 342" role="img" aria-label="氧化汞加熱分解成水銀與氧氣實驗裝置">
-        <Materials id={id} />
-        <ellipse cx="163" cy="307" rx="165" ry="14" fill={paint('shadow')} />
-        {/* Heavy base, stand, and boss head behind the boiling tube. */}
-        <rect x="30" y="291" width="268" height="15" rx="5" fill={paint('rubber')} />
-        <path d="M30 292L53 280H282L298 292Z" fill="#647a85" />
-        <rect x="66" y="24" width="12" height="266" rx="4" fill={paint('chrome')} />
-        <rect x="57" y="51" width="31" height="25" rx="5" fill={paint('rubber')} />
-        <rect x="39" y="57" width="25" height="12" rx="2" fill={paint('chrome')} />
-        <circle cx="72" cy="64" r="7" fill={paint('silver')} />
-        <path d="M86 63H254Q267 63 267 76V110" stroke="#4c606e" strokeWidth="10" fill="none" />
-        <path d="M86 61H254Q265 61 265 76V110" stroke="#ccdde4" strokeWidth="3" fill="none" />
-        <Tank id={id} x={448} width={242} level={198} />
-        {/* Oxygen travels through a bent glass tube to the submerged, open mouth. */}
-        <path
-          d="M371 131L423 137Q466 141 466 173V276Q466 291 481 291H570Q583 291 583 278V251"
-          stroke="#588899"
-          fill="none"
-          strokeWidth="13"
-        />
-        <path
-          d="M371 131L423 137Q466 141 466 173V276Q466 291 481 291H570Q583 291 583 278V251"
-          stroke="#e6f7fb"
-          fill="none"
-          strokeWidth="9"
-        />
-        <path
-          d="M371 129L423 135Q464 139 464 173V276Q464 289 481 289H570Q581 289 581 278V251"
-          stroke="#fff"
-          fill="none"
-          strokeWidth="3"
-        />
-        <Collector
-          id={id}
-          x={583}
-          top={74}
-          depth={(result.producedO2VolumeMl * 140) / 2500}
-          count={9}
-          running={running}
-          speed={speed}
-        >
-          <rect x="-6" y="251" width="12" height="28" fill={paint('glass')} stroke="#69939e" />
-          <ellipse cy="251" rx="6" ry="2" fill="#719eac" />
-        </Collector>
-        <text x="583" y="55" fontSize="19" fill="#1c6481">
-          氧氣 O₂
-        </text>
-        <text x="569" y="331" fontSize="16" fill="#376375">
-          排水集氣
-        </text>
-        <g transform="translate(132 106) rotate(6)">
-          {/* Powder and drops share the tube's local coordinates. */}
-          <path d="M264 -28H12A28 28 0 0 0 12 28H264Z" fill="#e0f2f775" stroke="#6e94a2" strokeWidth="2" />
-          {f < 1 && (
-            <g transform={`translate(9 27) scale(1 ${bedHeight / 20})`}>
-              <path
-                d="M-6 -2Q4 -9 13 -10L30 -18L40 -17L45 -21L55 -17L64 -18Q85 -14 102 -1L98 0H1Z"
-                fill={paint('powder')}
-              />
-              {Array.from({ length: 85 }, (_, i) => {
-                const x = (i * 39) % 95;
+      <div className="m6-oxide-stage">
+        <svg viewBox="0 0 720 342" role="img" aria-label="氧化汞加熱分解成水銀與氧氣實驗裝置">
+          <Materials id={id} />
+          <ellipse cx="163" cy="307" rx="165" ry="14" fill={paint('shadow')} />
+          {/* Heavy base, stand, and boss head behind the boiling tube. */}
+          <rect x="30" y="291" width="268" height="15" rx="5" fill={paint('rubber')} />
+          <path d="M30 292L53 280H282L298 292Z" fill="#647a85" />
+          <rect x="66" y="24" width="12" height="266" rx="4" fill={paint('chrome')} />
+          <rect x="57" y="51" width="31" height="25" rx="5" fill={paint('rubber')} />
+          <rect x="39" y="57" width="25" height="12" rx="2" fill={paint('chrome')} />
+          <circle cx="72" cy="64" r="7" fill={paint('silver')} />
+          <path d="M86 63H254Q267 63 267 76V110" stroke="#4c606e" strokeWidth="10" fill="none" />
+          <path d="M86 61H254Q265 61 265 76V110" stroke="#ccdde4" strokeWidth="3" fill="none" />
+          <Tank id={id} x={448} width={242} level={198} />
+          {/* Oxygen travels through a bent glass tube to the submerged, open mouth. */}
+          <path
+            d="M371 131L423 137Q466 141 466 173V276Q466 291 481 291H570Q583 291 583 278V251"
+            stroke="#588899"
+            fill="none"
+            strokeWidth="13"
+          />
+          <path
+            d="M371 131L423 137Q466 141 466 173V276Q466 291 481 291H570Q583 291 583 278V251"
+            stroke="#e6f7fb"
+            fill="none"
+            strokeWidth="9"
+          />
+          <path
+            d="M371 129L423 135Q464 139 464 173V276Q464 289 481 289H570Q581 289 581 278V251"
+            stroke="#fff"
+            fill="none"
+            strokeWidth="3"
+          />
+          <Collector
+            id={id}
+            x={583}
+            top={74}
+            depth={(result.producedO2VolumeMl * 140) / 2500}
+            count={9}
+            running={running}
+            speed={speed}
+          >
+            <rect x="-6" y="251" width="12" height="28" fill={paint('glass')} stroke="#69939e" />
+            <ellipse cy="251" rx="6" ry="2" fill="#719eac" />
+          </Collector>
+          <text x="583" y="55" fontSize="19" fill="#1c6481">
+            氧氣 O₂
+          </text>
+          <text x="569" y="331" fontSize="16" fill="#376375">
+            排水集氣
+          </text>
+          <g transform="translate(132 106) rotate(6)">
+            {/* Powder and drops share the tube's local coordinates. */}
+            <path d="M264 -28H12A28 28 0 0 0 12 28H264Z" fill="#e0f2f775" stroke="#6e94a2" strokeWidth="2" />
+            {f < 1 && (
+              <g transform={`translate(9 27) scale(1 ${bedHeight / 20})`}>
+                <path
+                  d="M-6 -2Q4 -9 13 -10L30 -18L40 -17L45 -21L55 -17L64 -18Q85 -14 102 -1L98 0H1Z"
+                  fill={paint('powder')}
+                />
+                {Array.from({ length: 85 }, (_, i) => {
+                  const x = (i * 39) % 95;
+                  return (
+                    <circle
+                      key={i}
+                      cx={x}
+                      cy={-2 - ((i * 13) % 15) * Math.sin((x / 95) * Math.PI)}
+                      r={0.7 + (i % 4) * 0.32}
+                      fill={['#c6370b', '#f05a12', '#ffb338', '#922510'][i % 4]}
+                    />
+                  );
+                })}
+              </g>
+            )}
+            {f > 0 &&
+              Array.from({ length: 26 }, (_, i) => {
+                const s = Math.min(1, Math.sqrt((f * result.initialHgOMassG) / 21.66) * 1.6);
+                const r = (2 + ((i * 3) % 7)) * s;
                 return (
                   <circle
                     key={i}
-                    cx={x}
-                    cy={-2 - ((i * 13) % 15) * Math.sin((x / 95) * Math.PI)}
-                    r={0.7 + (i % 4) * 0.32}
-                    fill={['#c6370b', '#f05a12', '#ffb338', '#922510'][i % 4]}
+                    cx={105 + ((i * 29) % 106)}
+                    cy={i % 3 === 0 ? 26 - r : ((i * 17) % 39) - 19}
+                    r={r}
+                    fill={paint('silver')}
+                    stroke="#526875"
+                    strokeWidth=".5"
                   />
                 );
               })}
-            </g>
-          )}
-          {f > 0 &&
-            Array.from({ length: 26 }, (_, i) => {
-              const s = Math.min(1, Math.sqrt((f * result.initialHgOMassG) / 21.66) * 1.6);
-              const r = (2 + ((i * 3) % 7)) * s;
-              return (
-                <circle
-                  key={i}
-                  cx={105 + ((i * 29) % 106)}
-                  cy={i % 3 === 0 ? 26 - r : ((i * 17) % 39) - 19}
-                  r={r}
-                  fill={paint('silver')}
-                  stroke="#526875"
-                  strokeWidth=".5"
-                />
-              );
-            })}
-          <path d="M264 -27H12A27 27 0 0 0 12 27H264" fill="none" stroke="#a1c4cc" strokeWidth="2" />
-          <path
-            d="M2 -19Q7 -22 17 -22H221"
-            fill="none"
-            stroke="white"
-            strokeWidth="6"
-            strokeLinecap="round"
-          />
-          <path d="M0 20Q7 24 18 24H232" fill="none" stroke="#fff9" strokeWidth="3" />
-          <path d="M235 -24L273 -30V30L235 24Z" fill={paint('rubber')} />
-          <rect x="257" y="-31" width="9" height="62" rx="4" fill={paint('glass')} stroke="#557f8f" />
-          <path d="M267 0h14" stroke="#e5f5fa" strokeWidth="9" />
-          <rect x="124" y="-31" width="26" height="62" rx="6" fill={paint('chrome')} stroke="#556877" />
-          <circle cx="137" cy="-9" r="7" fill={paint('silver')} />
-          <path d="M133 -8l8 -2" stroke="#425b68" strokeWidth="2" />
-        </g>
-        <text x="181" y="44" fontSize="17" fill="#ad3916">
-          {f === 1 ? '分解完成' : '紅色氧化汞'}
-        </text>
-        {f > 0 && (
-          <>
-            <text x="350" y="57" fontSize="17" fill="#334859">
-              水銀凝成液珠
-            </text>
-            <path d="M346 66L319 91" stroke="#546d80" strokeWidth="1.5" />
-          </>
-        )}
-        <g transform="translate(181 0)">
-          <ellipse cy="288" rx="67" ry="8" fill={paint('shadow')} />
-          <path
-            d="M-20 227V240C-72 253 -57 288 -36 289H36C57 288 72 253 20 240V227Z"
-            fill="#ecf8fb"
-            stroke="#628597"
-            strokeWidth="2"
-          />
-          <path d="M-49 261Q0 267 49 261Q53 280 36 285H-36Q-53 280 -49 261" fill={paint('water')} />
-          <ellipse cy="261" rx="48" ry="4" fill="#d2eff6" stroke="#86b6c1" />
-          <path d="M1 216Q-3 255 15 281" stroke="#b59f70" strokeWidth="6" fill="none" />
-          <path d="M-20 227V240C-72 253 -57 288 -36 289H36C57 288 72 253 20 240V227Z" fill={paint('glass')} />
-          <path
-            d="M-30 249 Q-47 259 -42 274"
-            stroke="white"
-            strokeWidth="5"
-            strokeLinecap="round"
-            fill="none"
-          />
-          <rect x="-24" y="218" width="48" height="15" rx="5" fill={paint('brass')} stroke="#795530" />
-          <rect x="-15" y="210" width="30" height="10" rx="3" fill={paint('chrome')} />
-          <rect x="-4" y="201" width="8" height="11" rx="2" fill="#554232" />
-          {result.heaterOn && (
+            <path d="M264 -27H12A27 27 0 0 0 12 27H264" fill="none" stroke="#a1c4cc" strokeWidth="2" />
+            <path
+              d="M2 -19Q7 -22 17 -22H221"
+              fill="none"
+              stroke="white"
+              strokeWidth="6"
+              strokeLinecap="round"
+            />
+            <path d="M0 20Q7 24 18 24H232" fill="none" stroke="#fff9" strokeWidth="3" />
+            <path d="M235 -24L273 -30V30L235 24Z" fill={paint('rubber')} />
+            <rect x="257" y="-31" width="9" height="62" rx="4" fill={paint('glass')} stroke="#557f8f" />
+            <path d="M267 0h14" stroke="#e5f5fa" strokeWidth="9" />
+            <rect x="124" y="-31" width="26" height="62" rx="6" fill={paint('chrome')} stroke="#556877" />
+            <circle cx="137" cy="-9" r="7" fill={paint('silver')} />
+            <path d="M133 -8l8 -2" stroke="#425b68" strokeWidth="2" />
+          </g>
+          <text x="181" y="44" fontSize="17" fill="#ad3916">
+            {f === 1 ? '分解完成' : '紅色氧化汞'}
+          </text>
+          {f > 0 && (
             <>
-              <ellipse cy="177" rx="47" ry="57" fill={paint('halo')} />
-              <g className={running ? 'm6-burn' : ''}>
-                <path d="M0 208C-32 191 -4 172 -2 139C6 166 31 194 0 208" fill={paint('flame')} />
-                <path d="M0 206Q-15 197 0 172Q17 196 0 206" fill="#fffde8" />
-                <path d="M0 206Q-9 198 0 187Q10 197 0 206" fill="#649de1" />
-              </g>
+              <text x="350" y="57" fontSize="17" fill="#334859">
+                水銀凝成液珠
+              </text>
+              <path d="M346 66L319 91" stroke="#546d80" strokeWidth="1.5" />
             </>
           )}
-        </g>
-        <text x="180" y="331" fontSize="16" fill="#384e5e">
-          酒精燈
-        </text>
-      </svg>
+          <g transform="translate(181 0)">
+            <ellipse cy="288" rx="67" ry="8" fill={paint('shadow')} />
+            <path
+              d="M-20 227V240C-72 253 -57 288 -36 289H36C57 288 72 253 20 240V227Z"
+              fill="#ecf8fb"
+              stroke="#628597"
+              strokeWidth="2"
+            />
+            <path d="M-49 261Q0 267 49 261Q53 280 36 285H-36Q-53 280 -49 261" fill={paint('water')} />
+            <ellipse cy="261" rx="48" ry="4" fill="#d2eff6" stroke="#86b6c1" />
+            <path d="M1 216Q-3 255 15 281" stroke="#b59f70" strokeWidth="6" fill="none" />
+            <path
+              d="M-20 227V240C-72 253 -57 288 -36 289H36C57 288 72 253 20 240V227Z"
+              fill={paint('glass')}
+            />
+            <path
+              d="M-30 249 Q-47 259 -42 274"
+              stroke="white"
+              strokeWidth="5"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <rect x="-24" y="218" width="48" height="15" rx="5" fill={paint('brass')} stroke="#795530" />
+            <rect x="-15" y="210" width="30" height="10" rx="3" fill={paint('chrome')} />
+            <rect x="-4" y="201" width="8" height="11" rx="2" fill="#554232" />
+            {result.heaterOn && (
+              <>
+                <ellipse cy="177" rx="47" ry="57" fill={paint('halo')} />
+                <g className={running ? 'm6-burn' : ''}>
+                  <path d="M0 208C-32 191 -4 172 -2 139C6 166 31 194 0 208" fill={paint('flame')} />
+                  <path d="M0 206Q-15 197 0 172Q17 196 0 206" fill="#fffde8" />
+                  <path d="M0 206Q-9 198 0 187Q10 197 0 206" fill="#649de1" />
+                </g>
+              </>
+            )}
+          </g>
+          <text x="180" y="331" fontSize="16" fill="#384e5e">
+            {result.heaterOn ? '按燈頭熄滅' : '按燈頭點燃'}
+          </text>
+        </svg>
+        <button
+          type="button"
+          className="m6-heater-hit"
+          data-testid="m06-hgo-heater-toggle"
+          aria-label={result.heaterOn ? '熄滅酒精燈' : '點燃酒精燈'}
+          aria-pressed={result.heaterOn}
+          onClick={onHeaterToggle}
+        ></button>
+      </div>
     </Bench>
   );
 }

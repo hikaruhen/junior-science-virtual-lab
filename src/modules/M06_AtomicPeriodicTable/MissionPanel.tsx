@@ -149,7 +149,7 @@ function missionSteps(id: M06MissionId, state: M06MissionRuntimeState): [string,
       return [
         ['比較金屬（' + Math.min(2, state.t3TestedAlkaliMetals.length) + '/2）', state.t3TestedAlkaliMetals.length >= 2],
         ['判斷 M 的族別', state.t3UnknownElementAssignedGroup === 1],
-        ['組出水分子', state.t3H2OAssembled],
+        ['選出水分子', state.t3H2OAssembled],
       ];
   }
 }

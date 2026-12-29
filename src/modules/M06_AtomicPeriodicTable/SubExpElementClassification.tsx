@@ -6,7 +6,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardPlus,
-  Flame,
   Hammer,
   Info,
   Lightbulb,
@@ -77,7 +76,7 @@ const CLASSIFICATION_OPTIONS: ReadonlyArray<{
 ] as const;
 
 const HGO_MASS_PRESETS_G = [10.83, 21.66, 43.32] as const;
-const WATER_VOLTAGE_PRESETS_V = [0, 6, 9, 12] as const;
+const WATER_VOLTAGE_V = 9;
 const stations = [
   ['luster', '光澤', Sparkles],
   ['circuit', '導電性', Lightbulb],
@@ -118,6 +117,11 @@ export function SubExpElementClassification({
   const [view, setView] = useState<Station>('luster');
   const [stretch, setStretch] = useState(false);
   const [count, setCount] = useState(0);
+  const [specimen, setSpecimen] = useState(0);
+  function freshSpecimen() {
+    setCount(0);
+    setSpecimen(n => n + 1);
+  }
   const wasDragging = useRef(false);
   const stage = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ id: M06ElementSampleId; x: number; y: number } | null>(null);
@@ -130,7 +134,7 @@ export function SubExpElementClassification({
   const [decompKind, setDecompKind] = useState<DecompositionExperimentKind>('water_electrolysis');
   const [hgoInitialMassG, setHgoInitialMassG] = useState<number>(21.66);
   const [hgoHeaterOn, setHgoHeaterOn] = useState<boolean>(false);
-  const [waterVoltageV, setWaterVoltageV] = useState<number>(9);
+  const waterVoltageV = WATER_VOLTAGE_V;
   const [electrolyteAdded, setElectrolyteAdded] = useState<boolean>(true);
 
   // 2. progress
@@ -162,6 +166,7 @@ export function SubExpElementClassification({
       setWaterProgress({ elapsedSec: 0, voltSeconds: 0 });
       setCathodeFlameTested(false);
       setAnodeSplintTested(false);
+      freshSpecimen();
       setSampleProgress(createInitialSampleProgress());
       setRecordedNotice(null);
     }
@@ -180,7 +185,7 @@ export function SubExpElementClassification({
         if (!hgoHeaterOn) return;
         setHgoElapsedSec((prev) => Math.min(30, Number((prev + dt).toFixed(2))));
       } else {
-        if (waterVoltageV <= 0 || !electrolyteAdded) return;
+        if (!electrolyteAdded) return;
         setWaterProgress((prev) => advanceElectrolysis(prev, dt, waterVoltageV, electrolyteAdded));
       }
     }, intervalMs);
@@ -206,7 +211,7 @@ export function SubExpElementClassification({
       if (!hgoHeaterOn) return;
       setHgoElapsedSec((prev) => Math.min(30, Number((prev + 2.5).toFixed(2))));
     } else {
-      if (waterVoltageV === 0 || !electrolyteAdded) return;
+      if (!electrolyteAdded) return;
       setWaterProgress((prev) => advanceElectrolysis(prev, 4, waterVoltageV, electrolyteAdded));
     }
   }, [playIntent.stepCounter, activeWorkbench, decompKind, waterVoltageV, electrolyteAdded, hgoHeaterOn]);
@@ -296,7 +301,7 @@ export function SubExpElementClassification({
   }
   function choose(id: M06ElementSampleId) {
     handleSelectSample(id);
-    setCount(0);
+    freshSpecimen();
     setShowReportDrawer(false);
   }
   function changeStation(next: Station) {
@@ -696,7 +701,7 @@ export function SubExpElementClassification({
                           data-testid={pull ? 'm06-stretch-mode' : 'm06-strike-mode'}
                           aria-pressed={stretch === pull}
                           onClick={() => {
-                            setCount(0);
+                            freshSpecimen();
                             setStretch(pull);
                           }}
                         >
@@ -709,7 +714,7 @@ export function SubExpElementClassification({
                     <button
                       data-testid="m06-btn-restore-sample"
                       className="m6-undo"
-                      onClick={() => setCount(0)}
+                      onClick={freshSpecimen}
                     >
                       <RotateCcw size={16} />
                       換新樣本
@@ -724,7 +729,7 @@ export function SubExpElementClassification({
                       onToggle={toggleCircuit}
                     />
                   ) : (
-                    <MaterialBench mode={tool} sample={currentSample} count={count} onAct={operate} />
+                    <MaterialBench specimen={specimen} mode={tool} sample={currentSample} count={count} onAct={operate} />
                   )}
                 </div>
               </div>
@@ -1004,15 +1009,13 @@ export function SubExpElementClassification({
                     ? '集氣完成，試試檢驗兩管氣體。'
                     : !electrolyteAdded
                       ? '先加入助導電劑'
-                      : !waterVoltageV
-                        ? '先選擇電壓'
-                        : !playIntent.isPlaying
+                      : !playIntent.isPlaying
                           ? '按播放，比較兩管的集氣量。'
                           : '觀察兩管的氣體體積比。'
                   : hgoElapsedSec >= 30
                     ? '分解完成，試試檢驗氧氣。'
                     : !hgoHeaterOn
-                      ? '先點燃酒精燈，再按播放。'
+                      ? '直接按酒精燈頭點燃，再按播放。'
                       : !playIntent.isPlaying
                         ? '按播放，觀察紅色粉末的變化。'
                         : '觀察銀色液珠和氧氣。'}
@@ -1036,11 +1039,12 @@ export function SubExpElementClassification({
 
             {decompKind === 'hgo_heating' ? (
               <OxideBench result={hgoResult} tested={hgoSplintTested} speed={playIntent.speed}
+                onHeaterToggle={() => setHgoHeaterOn((prev) => !prev)}
                 running={playIntent.isPlaying && hgoHeaterOn && hgoElapsedSec < 30} />
             ) : (
               <WaterBench result={waterResult} voltage={waterVoltageV} electrolyte={electrolyteAdded}
                 speed={playIntent.speed} hydrogenTested={cathodeFlameTested} oxygenTested={anodeSplintTested}
-                running={playIntent.isPlaying && electrolyteAdded && waterVoltageV > 0 && waterElapsedSec < 48} />
+                running={playIntent.isPlaying && electrolyteAdded && waterElapsedSec < 48} />
             )}
 
             {/* 浮動摺疊抽屜：定量守恆帳本 */}
@@ -1093,20 +1097,6 @@ export function SubExpElementClassification({
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-sm">
             {decompKind === 'hgo_heating' ? (
               <>
-                <button
-                  type="button"
-                  data-testid="m06-hgo-heater-toggle"
-                  aria-pressed={hgoHeaterOn}
-                  onClick={() => setHgoHeaterOn((prev) => !prev)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold ${
-                    hgoHeaterOn
-                      ? 'border-orange-600 bg-orange-600 text-white'
-                      : 'border-slate-300 bg-slate-50 text-slate-800'
-                  }`}
-                >
-                  <Flame className="h-4 w-4" aria-hidden="true" />
-                  <span>{hgoHeaterOn ? '酒精燈點燃中' : '點燃酒精燈'}</span>
-                </button>
                 <div className="flex items-center gap-1">
                   <span className="text-xs font-bold text-slate-700">HgO 質量：</span>
                   {HGO_MASS_PRESETS_G.map((m) => (
@@ -1140,25 +1130,6 @@ export function SubExpElementClassification({
               </>
             ) : (
               <>
-                <div className="flex items-center gap-1">
-                  <span className="text-xs font-bold text-slate-700">電壓：</span>
-                  {WATER_VOLTAGE_PRESETS_V.map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      data-testid={`m06-water-voltage-${v}`}
-                      aria-pressed={waterVoltageV === v}
-                      onClick={() => setWaterVoltageV(v)}
-                      className={`min-h-[44px] min-w-[44px] rounded-xl border px-2.5 font-mono text-xs font-bold ${
-                        waterVoltageV === v
-                          ? 'border-sky-700 bg-sky-700 text-white'
-                          : 'border-slate-300 bg-white text-slate-800'
-                      }`}
-                    >
-                      {v}V
-                    </button>
-                  ))}
-                </div>
                 <button
                   type="button"
                   data-testid="m06-water-electrolyte-toggle"

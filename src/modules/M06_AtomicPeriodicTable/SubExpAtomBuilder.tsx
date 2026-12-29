@@ -79,6 +79,122 @@ interface NucleonPos {
   radius: number;
 }
 
+// The distance between each pair of guide rings is one decade of magnification.
+function NuclearZoom({
+  running,
+  advance,
+  particles,
+}: {
+  running: boolean;
+  advance: () => void;
+  particles: NucleonPos[];
+}) {
+  const [step, setStep] = useState(0);
+  const next = useRef(advance);
+  next.current = advance;
+  useEffect(() => {
+    if (!running) return;
+    const start = performance.now();
+    let frame = 0;
+    function move(now: number) {
+      const t = Math.max(0, Math.min(1, (now - start) / 3400));
+      setStep(Math.log10(50000) * (t * t * (3 - 2 * t)));
+      if (t < 1 || now - start < 3650) frame = requestAnimationFrame(move);
+      else next.current();
+    }
+    frame = requestAnimationFrame(move);
+    return () => cancelAnimationFrame(frame);
+  }, [running]);
+  const factor = 10 ** step;
+  const size = (150 * factor) / 50000;
+  return (
+    <button
+      className="absolute inset-0 h-full w-full overflow-hidden"
+      aria-label={running ? '略過放大動畫' : '放大原子核'}
+      onClick={advance}
+    >
+      <svg viewBox="0 0 520 350" className="h-full w-full" role="img" aria-label="從原子全貌逐步放大至原子核">
+        <defs>
+          <radialGradient id="m6a-cloud">
+            <stop stopColor="#1674bd" stopOpacity=".45" />
+            <stop offset=".56" stopColor="#2d96da" stopOpacity=".24" />
+            <stop offset="1" stopColor="#bbecff" stopOpacity=".04" />
+          </radialGradient>
+        </defs>
+        <g transform="translate(260 166)">
+          {running && <circle r="310" fill="url(#m6a-cloud)" opacity={Math.min(0.35, step * 0.3)} />}
+          {step < 1.6 && (
+            <circle r={150 * factor} fill="url(#m6a-cloud)" opacity={Math.max(0, 1 - step / 1.6)} />
+          )}
+          {[0, 1, 2, 3, 4].map((k) => {
+            const r = 150 * 10 ** (step - k);
+            if (r < 3 || r > 330) return null;
+            return (
+              <g key={k} opacity={Math.min(1, r / 30, (330 - r) / 130)}>
+                {running && r > 67 && r < 155 && (
+                  <text x="0" y={-r + 20} fontSize="16" fontWeight="bold" fill="#286379" textAnchor="middle">
+                    {k === 0 ? '原子全貌' : '原子直徑的 1 / ' + (10 ** k).toLocaleString('en-US')}
+                  </text>
+                )}
+                <circle r={r} stroke="#5894aa" strokeDasharray="4 5" fill="none" />
+                {Array.from({ length: 12 }, (_, i) => (
+                  <path
+                    key={i}
+                    transform={'rotate(' + i * 30 + ')'}
+                    d={'M0 ' + r + 'v-6'}
+                    stroke="#5894aa"
+                    strokeWidth="2"
+                  />
+                ))}
+              </g>
+            );
+          })}
+          {size < 12 && <circle r="12" stroke="#be471c" strokeDasharray="4 3" strokeWidth="2" fill="none" />}
+          {size > 0.2 && (
+            <g transform={'scale(' + size / 76 + ') translate(-190 -190)'}>
+              {particles.map(({ x, y, kind, radius }, i) => (
+                <g key={i}>
+                  <circle cx={x} cy={y} r={radius} fill={kind === 'proton' ? '#bf472a' : '#52677e'} />
+                  <text
+                    x={x}
+                    y={y}
+                    dy=".35em"
+                    textAnchor="middle"
+                    fontSize={radius * 1.32}
+                    fill="white"
+                    fontWeight="bold"
+                  >
+                    {kind === 'proton' ? '+' : '0'}
+                  </text>
+                </g>
+              ))}
+            </g>
+          )}
+          {!running && (
+            <g>
+              <path d="M10 -10 87 -86 H220" fill="none" stroke="#9f321c" strokeWidth="2" />
+              <text x="90" y="-96" fontSize="20" fontWeight="bold" fill="#9f321c">
+                原子核的位置
+              </text>
+              <text y="101" textAnchor="middle" fontSize="20" fontWeight="bold" fill="#15527d">
+                點一下，放大到原子核
+              </text>
+            </g>
+          )}
+        </g>
+        {running && (
+          <g>
+            <rect x="168" y="304" width="184" height="42" rx="21" fill="#12495d" />
+            <text x="260" y="332" fontSize="21" textAnchor="middle" fontWeight="bold" fill="white">
+              約 {Math.min(50000, Math.round(factor)).toLocaleString('en-US')} 倍
+            </text>
+          </g>
+        )}
+      </svg>
+    </button>
+  );
+}
+
 /**
  * 將質子與中子交錯排列於原子核中心（格狀示意，避免粒子互相遮蔽）
  */
@@ -146,6 +262,19 @@ export function SubExpAtomBuilder({
   const [completedChallengeIds, setCompletedChallengeIds] = useState<string[]>([]);
   const [showHistoryCard, setShowHistoryCard] = useState(false);
   const [whole, setWhole] = useState(false);
+  const [zooming, setZooming] = useState(false);
+  function advanceZoom() {
+    if (!whole) {
+      setWhole(true);
+      setZooming(false);
+    } else if (zooming || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setWhole(false);
+      setZooming(false);
+    } else setZooming(true);
+  }
+  useEffect(() => {
+    if (!whole || showHistoryCard) setZooming(false);
+  }, [whole, showHistoryCard]);
   useEffect(() => {
     if (!protons || !electrons) setWhole(false);
   }, [protons, electrons]);
@@ -461,12 +590,12 @@ export function SubExpAtomBuilder({
                   data-testid="m06-toggle-scale"
                   disabled={!atomValid || !electrons}
                   aria-pressed={whole}
-                  onClick={() => setWhole(!whole)}
+                  onClick={advanceZoom}
                 >
                   {whole ? (
                     <>
                       <ZoomIn size={17} />
-                      放大組裝
+                      {zooming ? '略過動畫' : '放大組裝'}
                     </>
                   ) : (
                     <>
@@ -482,54 +611,7 @@ export function SubExpAtomBuilder({
 
               <div className="relative min-h-[210px] flex-1">
                 {whole ? (
-                  <button className="absolute inset-0 h-full w-full" aria-label="放大原子核" onClick={() => setWhole(false)}>
-                    <svg
-                      viewBox="0 0 520 350"
-                      className="h-full w-full"
-                      role="img"
-                      aria-label="原子核小到無法按比例看見，虛線圈標示核的位置"
-                    >
-                      <defs>
-                        <radialGradient id="m6a-cloud">
-                          <stop stopColor="#0f75b8" stopOpacity=".55" />
-                          <stop offset=".62" stopColor="#339bd5" stopOpacity=".29" />
-                          <stop offset="1" stopColor="#9edcf7" stopOpacity=".04" />
-                        </radialGradient>
-                      </defs>
-                      <circle
-                        cx="260"
-                        cy="175"
-                        r="160"
-                        fill="url(#m6a-cloud)"
-                        stroke="#76b5ce"
-                        strokeDasharray="4 5"
-                      />
-                      <circle cx="260" cy="175" r=".005" fill="#b83218" />
-                      <circle
-                        cx="260"
-                        cy="175"
-                        r="13"
-                        fill="none"
-                        stroke="#b83218"
-                        strokeWidth="2"
-                        strokeDasharray="4 3"
-                      />
-                      <path d="M270 165 344 93 H479" fill="none" stroke="#9f321c" strokeWidth="2" />
-                      <text x="347" y="83" fontSize="20" fontWeight="bold" fill="#9f321c">
-                        原子核的位置
-                      </text>
-                      <text
-                        x="260"
-                        y="278"
-                        textAnchor="middle"
-                        fontSize="19"
-                        fontWeight="bold"
-                        fill="#15527d"
-                      >
-                        電子分布範圍示意
-                      </text>
-                    </svg>
-                  </button>
+                  <NuclearZoom running={zooming} advance={advanceZoom} particles={nucleonPositions} />
                 ) : (
                   <svg
                     ref={svgRef}
@@ -640,7 +722,7 @@ export function SubExpAtomBuilder({
                 {whole ? (
                   <>
                     <strong className="text-teal-800">原子直徑約為核的 1 萬至 10 萬倍。</strong>
-                    虛線圈只標出核的位置，按比例幾乎看不見。
+                    {zooming ? '這次以 5 萬倍為例，虛線圈是縮放參考線。' : '紅色虛線圈只標出核的位置。'}
                   </>
                 ) : (
                   <>

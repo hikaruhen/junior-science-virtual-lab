@@ -38,9 +38,7 @@ async function inspect(page, name) {
   assert.doesNotMatch(audit.body, forbidden, file);
 }
 
-async function addNeutron(page, touch) {
-  const tray = page.getByTestId('m06-drag-neutron');
-  const nucleus = page.getByTestId('m06-nucleus-hit-zone');
+async function drag(page, touch, tray, nucleus) {
   if (!touch) {
     await tray.dragTo(nucleus);
     return;
@@ -124,13 +122,22 @@ async function verify(browser, url, width, height) {
   }, beforeStep);
   const collected = await volumes();
   assert.ok(collected && parseFloat(collected[0]) > 0);
-  await press('m06-water-voltage-0', 'playback-step', 'm06-water-test-cathode', 'm06-water-test-anode');
+  assert.equal(await page.locator('[data-testid^="m06-water-voltage-"]').count(), 0);
+  assert.match(await water.textContent(), /9 V/);
+  await press('m06-water-test-cathode', 'm06-water-test-anode');
   assert.deepEqual(await volumes(), collected);
   await inspect(page, 'water');
   await press('m06-decomp-hgo', 'playback-step');
   assert.ok(await id('m06-hgo-splint-test').isDisabled());
   await press('m06-hgo-heater-toggle', 'playback-step', 'm06-hgo-splint-test');
+  const wick = await page.locator('.m6-oxide-stage svg').evaluate(svg => {
+    const point = new DOMPoint(181, 205).matrixTransform(svg.getScreenCTM());
+    return document.elementFromPoint(point.x, point.y)?.closest('button')?.dataset.testid;
+  });
+  assert.equal(wick, 'm06-hgo-heater-toggle');
   await inspect(page, 'hgo');
+  await press('m06-hgo-heater-toggle');
+  assert.equal(await id('m06-hgo-heater-toggle').getAttribute('aria-pressed'), 'false');
   await press('m06-subtab-sub1_element_classification');
   if (!touch) await submit(1, false);
   const samples = [
@@ -150,6 +157,10 @@ async function verify(browser, url, width, height) {
       const control = 'm06-btn-' + view;
       if (view === 'circuit') assert.equal(await id(control).getAttribute('aria-pressed'), 'false');
       await press(control);
+      if (view !== 'circuit') {
+        await page.locator('[data-testid="' + control + '"][aria-busy="false"]').waitFor();
+        if (sample === 'copper') await inspect(page, view + '-copper');
+      }
       if (view === 'circuit') {
         assert.equal(await id(control).getAttribute('aria-pressed'), 'true');
         assert.equal(await id('m06-current').count(), sample === 'sulfur' ? 0 : 1);
@@ -211,7 +222,13 @@ async function verify(browser, url, width, height) {
   const box = await wholeAtom.boundingBox();
   assert.ok(box.y + box.height <= height, 'whole atom fits the viewport');
   await inspect(page, 'scale');
-  await press('m06-toggle-scale', 'm06-toggle-history');
+  await page.getByRole('button', { name: '放大原子核', exact: true }).click();
+  await page.getByRole('button', {name: '略過放大動畫'}).waitFor();
+  await page.waitForTimeout(1800);
+  await inspect(page, 'zoom');
+  await wholeAtom.waitFor({state:'detached'});
+  await check('m06-net-charge-value', /\+2/);
+  await press('m06-toggle-history');
   for (const model of ['dalton', 'thomson', 'rutherford', 'chadwick']) {
     await press('m06-history-' + model);
     await press('m06-history-act');
@@ -223,7 +240,7 @@ async function verify(browser, url, width, height) {
   await press('m06-preset-C12', 'm06-atom-compare-tab', 'm06-pin-snapshot-a');
   await press('m06-neutron-plus');
   await check('m06-display-mass-number', /^13$/);
-  await addNeutron(page, touch);
+  await drag(page, touch, id('m06-drag-neutron'), id('m06-nucleus-hit-zone'));
   await check('m06-display-mass-number', /^14$/);
   await press('m06-pin-snapshot-b');
   await check('m06-isotope-result', /互為同位素/);
@@ -258,17 +275,15 @@ async function verify(browser, url, width, height) {
   await inspect(page, 'alkali');
   if (!touch) await submit(3, false);
   await press('m06-sub3-view-molecules');
-  for (const [target, particles] of [
-    ['H2O', ['H', 'H', 'O']],
-    ['CO2', ['C', 'O', 'O']],
-    ['O2', ['O', 'O']],
-    ['CH4', ['C', 'H', 'H', 'H', 'H']],
-    ['NaCl', ['Na', 'Cl']],
-  ]) {
-    await press('m06-mol-target-' + target, ...particles.map((s) => 'm06-atom-plus-' + s));
-    await check('m06-mol-validation-feedback', /組裝成功|組裝正確/);
+  for (const target of ['H2O', 'CO2', 'O2', 'CH4', 'NaCl']) {
+    await press('m06-mol-target-' + target);
+    await id('m06-mol-model').waitFor();
+    assert.equal(await id('m06-mol-target-' + target).getAttribute('aria-pressed'), 'true');
     if (target === 'H2O') {
-      await press('m06-add-to-container', 'm06-container-guess-mixture');
+      await drag(page, touch, id('m06-mol-model'), id('m06-container-drop'));
+      await check('m06-container-panel', /2 份/);
+      await page.waitForTimeout(300);
+      await press('m06-container-guess-mixture');
       await check('m06-container-classification-result', /判斷正確.*混合物/);
     }
   }

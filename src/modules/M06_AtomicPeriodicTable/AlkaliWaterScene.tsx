@@ -177,7 +177,7 @@ function violetFlame(c: Context, t: number, intensity: number) {
       0,
       i < 7
         ? ['#8b5cf600', '#a053ef72', '#d193fee6', '#866bffb3']
-        : ['#fae8ff55', '#fdfaff', '#fff', '#d8b4fe'],
+        : ['#f8d7ff55', '#ffdd82', '#fffbda', '#ffbf54'],
     );
     c.fill();
     c.restore();

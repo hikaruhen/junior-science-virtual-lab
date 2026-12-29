@@ -163,8 +163,8 @@ export const M06_MISSIONS: readonly M06MissionSpec[] = [
     moduleId: 'M06',
     order: 3,
     title: '找出同族',
-    prompt: '比較兩種鹼金屬遇水的反應，依線索判斷未知元素 M 屬於哪一族。最後組出一個水分子。',
-    targetSummary: '比較兩種金屬、判斷族別，再組出水分子。',
+    prompt: '比較兩種鹼金屬遇水的反應，依線索判斷未知元素 M 屬於哪一族。最後選出水分子。',
+    targetSummary: '比較兩種金屬、判斷族別，再選出水分子。',
     recommendedSubExp: 'sub3_periodic_molecules',
     hints: [
       '觀察鋰、鈉或鉀的最外層電子數，在週期表中找出它們所在的直行。',
@@ -180,7 +180,7 @@ export const M06_MISSIONS: readonly M06MissionSpec[] = [
         const missing: string[] = [];
         if (!alkaliOk) missing.push('比較兩種鹼金屬的反應');
         if (!groupOk) missing.push('判斷 M 的族別');
-        if (!h2oOk) missing.push('組出水分子');
+        if (!h2oOk) missing.push('選出水分子');
         return {
           passed: false,
           scoreRatio: doneCount / 3,

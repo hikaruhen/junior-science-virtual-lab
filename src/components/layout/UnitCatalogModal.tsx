@@ -1,11 +1,7 @@
-import { labs, labLink } from '../../gradeNine'
+import { labs, labLink } from '../../gradeNine';
 import { useEffect } from 'react';
 import { Check, FlaskConical, X } from 'lucide-react';
-import {
-  GRADE_BANDS,
-  getModulesByGradeBand,
-  type ModuleId,
-} from '../../types/simulation';
+import { GRADE_BANDS, getModulesByGradeBand, type ModuleId } from '../../types/simulation';
 
 export interface UnitCatalogModalProps {
   isOpen: boolean;
@@ -14,18 +10,13 @@ export interface UnitCatalogModalProps {
   onClose: () => void;
 }
 
-export function UnitCatalogModal({
-  isOpen,
-  activeModuleId,
-  onSelectModule,
-  onClose,
-}: UnitCatalogModalProps) {
+export function UnitCatalogModal({ isOpen, activeModuleId, onSelectModule, onClose }: UnitCatalogModalProps) {
   useEffect(() => {
     if (!isOpen) return;
-    const back = new URLSearchParams(location.search).get('catalog')
+    const back = new URLSearchParams(location.search).get('catalog');
     if (back) {
-      document.getElementById('lab-'+back)?.scrollIntoView({block:'center'})
-      history.replaceState(null,'',location.pathname)
+      document.getElementById('lab-' + back)?.scrollIntoView({ block: 'center' });
+      history.replaceState(null, '', location.pathname);
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -60,12 +51,8 @@ export function UnitCatalogModal({
               <FlaskConical className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-base font-bold text-slate-900">
-                國中理化虛擬實驗室 · 單元總目錄
-              </h2>
-              <p className="truncate text-xs text-slate-600">
-                點選任一單元即可進入實驗室
-              </p>
+              <h2 className="truncate text-base font-bold text-slate-900">國中理化虛擬實驗室 · 單元總目錄</h2>
+              <p className="truncate text-xs text-slate-600">點選任一單元即可進入實驗室</p>
             </div>
           </div>
 
@@ -81,20 +68,26 @@ export function UnitCatalogModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          <nav className="flex gap-2" aria-label="九年級快速導覽">
-            {['九上','九下'].map(term => <button key={term} className="min-h-[44px] rounded-xl bg-teal-50 px-4 font-bold text-teal-800"
-              onClick={()=>document.getElementById(term)?.scrollIntoView()}>{term}實驗 ↓</button>)}
-          </nav>
-          {GRADE_BANDS.map((band) => {
-            const entries = getModulesByGradeBand(band.id);
+          {[...GRADE_BANDS, { id: '9B', label: '九下', rangeLabel: 'M18–M20' } as const].map((band) => {
+            const entries = [
+              ...(band.id === '9B' ? [] : getModulesByGradeBand(band.id)),
+              ...labs
+                .filter((lab) => lab.chapter.startsWith(band.label))
+                .map((lab) => ({
+                  id: lab.id,
+                  shortTitle: lab.title,
+                  title: lab.chapter,
+                  href: labLink(lab, 0),
+                })),
+            ];
             return (
-              <section id={band.label==='九上'?'九上':undefined} key={band.id} aria-label={band.label}>
+              <section key={band.id} aria-label={band.label}>
                 <div className="mb-2 flex items-center gap-2">
                   <span className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
                     {band.label}
                   </span>
                   <span className="font-mono text-xs font-semibold text-slate-500">
-                    {band.rangeLabel}
+                    {band.id === '9A' ? 'M11–M17' : band.rangeLabel}
                   </span>
                 </div>
 
@@ -107,8 +100,13 @@ export function UnitCatalogModal({
                         type="button"
                         data-testid={`module-tab-${entry.id}`}
                         data-module-id={entry.id}
+                        id={'href' in entry ? 'lab-' + entry.id : undefined}
                         aria-pressed={isActive}
                         onClick={() => {
+                          if ('href' in entry) {
+                            window.location.assign(entry.href);
+                            return;
+                          }
                           onSelectModule(entry.id);
                           onClose();
                         }}
@@ -122,9 +120,7 @@ export function UnitCatalogModal({
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-bold ${
-                                isActive
-                                  ? 'bg-teal-700 text-white'
-                                  : 'bg-slate-200 text-slate-800'
+                                isActive ? 'bg-teal-700 text-white' : 'bg-slate-200 text-slate-800'
                               }`}
                             >
                               {entry.id}
@@ -133,9 +129,7 @@ export function UnitCatalogModal({
                               {entry.shortTitle}
                             </span>
                           </div>
-                          <p className="mt-1 line-clamp-1 text-xs text-slate-600">
-                            {entry.title}
-                          </p>
+                          <p className="mt-1 line-clamp-1 text-xs text-slate-600">{entry.title}</p>
                         </div>
 
                         {isActive ? (
@@ -155,22 +149,6 @@ export function UnitCatalogModal({
               </section>
             );
           })}
-          {['九上','九下'].map(term => <section id={term==='九下'?term:undefined} key={term}>
-            <h3 className="mb-2 font-bold text-slate-900">{term} · 章節實驗</h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {labs.filter(lab=>lab.chapter.startsWith(term)).map(lab=>
-                <article key={lab.id} id={'lab-'+lab.id} className="rounded-xl border border-slate-200 p-3">
-                  <a href={labLink(lab,0)} className="flex min-h-[44px] items-center gap-2 font-bold hover:text-teal-700">
-                    <span className="rounded-md bg-slate-900 px-2 py-1 text-xs text-white">{lab.id}</span>
-                    <span>{lab.chapter.slice(5)} · {lab.title}</span>
-                  </a>
-                  {lab.topics.length>1 && <div className="flex flex-wrap gap-1">
-                    {lab.topics.map(([title],i)=><a className="inline-flex min-h-[44px] items-center rounded-lg bg-teal-50 px-3 text-sm font-semibold text-teal-900 hover:bg-teal-100"
-                      key={title} href={labLink(lab,i)}>{title}</a>)}
-                  </div>}
-                </article>)}
-            </div>
-          </section>)}
         </div>
       </div>
     </div>

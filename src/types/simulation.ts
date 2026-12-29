@@ -508,8 +508,8 @@ export const MODULE_REGISTRY: readonly ModuleRegistryEntry[] = [
     title: '物質基本結構、原子與週期表',
     shortTitle: '原子與週期表',
     summary: '元素與化合物分類、原子次原子粒子組成、互動週期表族週期規律與分子模型。',
-    macroSlotTitle: '原子建構盤、互動週期表與分子組裝台',
-    macroSlotSummary: '增減質子、中子與電子建立原子核與電子層，並組合常見分子模型。',
+    macroSlotTitle: '原子建構盤、互動週期表與分子模型',
+    macroSlotSummary: '增減質子、中子與電子建立原子核與電子層，並比較常見分子與晶格模型。',
     microSlotTitle: '電子層排列與同族價電子對比',
     microSlotSummary: '顯示各層電子分布及同族元素最外層電子數之規律性。',
     dataSlotTitle: '原子序、質量數與電性統計表',
@@ -520,7 +520,7 @@ export const MODULE_REGISTRY: readonly ModuleRegistryEntry[] = [
     missionPreviews: [
       { id: 'M06-T1', title: '元素實測與石墨特例分類', prompt: '測試銅、硫塊和石墨的導電性與展性，再根據觀察結果分類。' },
       { id: 'M06-T2', title: '離子建構與同位素比對', prompt: '建構出正確的 Mg²⁺（12 質子、12 中子、10 電子）或 Cl⁻ 離子，並建立同位素比對快照。' },
-      { id: 'M06-T3', title: '鹼金屬歸位與 H₂O 組裝', prompt: '依價電子數與水中反應劇烈度將未知元素歸位到第 1 族，並組裝出正確的水分子 H₂O 模型。' },
+      { id: 'M06-T3', title: '找出同族與水分子', prompt: '比較兩種鹼金屬遇水的反應，判斷未知元素 M 屬於哪一族，再選出水分子。' },
     ],
   },
   {
