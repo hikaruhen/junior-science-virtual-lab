@@ -80,13 +80,48 @@ async function verify(browser, url, width, height) {
   assert.equal(await id('macro-canvas-stage').getAttribute('data-canvas-theme'), 'light');
   assert.equal(await id('playback-toggle').isVisible(), false);
   await press('m08-cond-power-toggle','m08-specimen-cacl2_aq');
+  const carrierX=()=>page.locator('[data-carrier]').evaluateAll(nodes=>nodes.map(n=>n.getCTM().e))
+  const before=await carrierX()
+  await page.waitForTimeout(500)
+  const after=await carrierX()
+  assert.ok(after.slice(0,4).filter((x,i)=>x<before[i]-5).length>=3)
+  assert.ok(after.slice(4).filter((x,i)=>x>before[i+4]+5).length>=6)
+  if(width===1024)await shot('ions')
   await check('m08-cond-electroneutrality', /4 × .*2.*8 × .*1.*= 0/);
   await micro('dissociation');
   await press('m08-specimen-nacl_solid');
   await check('m08-cond-ph-readout', /—/);
   await check('m08-cond-bulb-badge', /不導電|不亮/);
   await micro('thermal');
-  await press('m08-sub1-tab-neutralization','pipette','m08-neut-ind-phenolphthalein','drop','shake');
+  await press('m08-sub1-tab-neutralization')
+  async function dragTip(key,dx,dy){
+    const [x,y,s]=await id(key).evaluate(el=>{
+      const m=el.getScreenCTM()
+      return [m.e,m.f-20*m.a,m.a]
+    })
+    if(touch){
+      const session=await page.context().newCDPSession(page)
+      for(const [type,f] of [['touchStart',0],['touchMove',.5],['touchMove',1],['touchEnd',1]])
+        await session.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+dx*s*f,y:y+dy*s*f}]})
+      await session.detach()
+    }else{
+      await page.mouse.move(x,y)
+      await page.mouse.down()
+      await page.mouse.move(x+dx*s,y+dy*s,{steps:8})
+      await page.mouse.up()
+    }
+  }
+  await dragTip('hcl-tip',187,56)
+  await page.waitForFunction(()=>document.querySelector('[data-testid="pipette"]').disabled)
+  // Wait for the pipette's return motion before the next touch.
+  await page.waitForTimeout(400)
+  await press('m08-neut-ind-phenolphthalein')
+  assert.ok(await id('drop').isEnabled(),'first tap after fast pipette drag activates indicator')
+  await press('drop')
+  await check('m08-neutralization-svg',/擴散中/)
+  await page.waitForTimeout(850)
+  if(width===1024)await shot('plume')
+  await page.waitForTimeout(2150)
   assert.ok(await id('m08-neut-evaporate').isDisabled());
   await check('m08-neut-volume-text',/0.05/)
   await press('m08-neut-reset','pipette','m08-neut-ind-phenolphthalein','flow')
@@ -127,8 +162,10 @@ async function verify(browser, url, width, height) {
   await check('m08-thio-time-readout', /t = (?!0\.00)/);
   for (const t of [20,20,40,60]) {
     await press('m08-thio-temp-'+t);
-    assert.ok(await id('m08-thio-record-point').isDisabled());
-    await press('m08-thio-fast-obscure','m08-thio-record-point');
+    await check('m08-thio-record-point',/完全遮蔽時/);
+    await press('m08-thio-fast-obscure');
+    await check('m08-thio-record-point',/已自動記錄/);
+    await check('m08-thio-slider-status',new RegExp(t+'°C · '+(t/20)+' 點'))
     if (t === 40) await submit(2,false,'higher_temp_faster');
   }
   await check('m08-thio-slider-status',/3 點/);
@@ -141,7 +178,11 @@ async function verify(browser, url, width, height) {
     const bottles=page.locator('button').filter({hasText:gas+' 集氣量'})
     assert.equal(await bottles.count(),tab==='marble'?3:2)
     await bottles.last()[touch?'tap':'click']()
-    await page.waitForTimeout(1100)
+    const piston=bottles.last().getByTestId('gas-piston')
+    const pos=()=>piston.evaluate(el=>el.getCTM().e)
+    const start=await pos()
+    await page.waitForTimeout(1200)
+    assert.ok(await pos()>start)
     const readings=await bottles.evaluateAll(items=>items.map(el=>parseFloat(el.querySelectorAll('text')[2].textContent)))
     assert.ok(readings.at(-1)>readings[0],String(readings))
     if(width===1024)await shot(tab)
@@ -159,7 +200,11 @@ async function verify(browser, url, width, height) {
   if(width===768)await shot('bath')
   await micro('reaction',60);
   await submit(3,false,'forward');
-  await press('m08-eq-sys-chromate','m08-eq-add-acid','m08-eq-add-acid','m08-eq-add-base');
+  await press('m08-eq-sys-chromate')
+  await dragTip('acid-tip',82,-22)
+  await page.waitForTimeout(800)
+  await check('m08-eq-shift-badge',/向右移動/)
+  await press('m08-eq-add-acid','m08-eq-add-base');
   await check('m08-eq-color-badge', /橘紅色/);
   await check('m08-eq-shift-badge', /向左移動/);
   await submit(3,false,'forward');

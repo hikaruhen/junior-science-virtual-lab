@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Flame,
   Gauge,
   Layers,
   Play,
-  PlusCircle,
+
   RotateCcw,
   StepForward,
   Timer,
@@ -251,6 +251,15 @@ export function SubExpReactionRate({
     );
   };
 
+  // Publish the point before the browser paints the recorded status.
+  const recorded = useRef(false)
+  useLayoutEffect(()=>{
+    if(!thioResult.isCrossObscured){recorded.current=false;return}
+    if(scenario!=='thiosulfate'||recorded.current)return
+    recorded.current=true
+    handleRecordThiosulfateTrial()
+  },[scenario,thioResult.isCrossObscured,temperatureC])
+
   const thioPlotDataPoints: DataPoint[] = useMemo(
     () =>
       thioTrials.map((trial) =>
@@ -361,7 +370,7 @@ export function SubExpReactionRate({
                 yLabel="1/t (s⁻¹)"
                 defaultShowTrendline={false}
                 emptyTitle="等待採集不同溫度下的 1/t 數據"
-                emptyHint="切換溫度並點「推進至遮蔽」→「記錄 1/t」"
+                emptyHint="選好溫度後加酸，十字完全遮蔽時自動採點"
               />
             </div>
           </div>
@@ -406,16 +415,9 @@ export function SubExpReactionRate({
                 <StepForward className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>推進至遮蔽</span>
               </button>
-              <button
-                type="button"
-                data-testid="m08-thio-record-point"
-                disabled={!thioResult.isCrossObscured || !thioResult.isValid}
-                onClick={handleRecordThiosulfateTrial}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-sky-700 bg-sky-700 px-2.5 text-xs font-bold text-white disabled:opacity-40"
-              >
-                <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>記錄 1/t</span>
-              </button>
+              <span role="status" data-testid="m08-thio-record-point" className="text-xs text-teal-800 font-bold">
+                {thioResult.isCrossObscured?'已自動記錄 1/t':'完全遮蔽時自動記錄'}
+              </span>
             </div>
           </div>
         </div>
@@ -552,16 +554,22 @@ export function SubExpReactionRate({
 function GasBench({label,gas,active,grains,volume,max,running,rate,select}:{
   label:string;gas:string;active:boolean;grains:number;volume:number;max:number;running:boolean;rate:number;select:()=>void
 }){
-  const x=95+110*volume/max
+  const travel=78*volume/max
   const cols=Math.ceil(Math.sqrt(grains))
   return <button onClick={select} aria-pressed={active} className={`min-w-0 min-h-[44px] flex-1 rounded-xl border-2 font-bold ${active?'bg-teal-50 border-teal-600':'bg-slate-50 border-white'}`}>
     <svg viewBox="0 0 260 212" className="w-full h-full" fill="#18405a" fontSize="14">
       <text x="130" y="18" textAnchor="middle">{label} · 點瓶啟動</text>
-      <path d="M60 99V52H94" fill="none" stroke="#486679" strokeWidth="5"/>
-      <rect x="92" y="34" width="122" height="36" fill="white" stroke="#64748b" strokeWidth="2"/>
-      <rect x="95" y="36" width={x-95} height="32" fill="#a5e6da"/>
-      <path d={`M${x} 36v32m0 -16h40`} stroke="#355065" strokeWidth="7"/>
-      {Array.from({length:11},(_,i)=><path key={i} d={`M${95+i*11} 34v${i%5?6:12}`} stroke="#254557"/>)}
+      <path d="M60 99V62Q60 52 70 52H78" fill="none" stroke="#486679" strokeWidth="5"/>
+      <path d="M73 48H81V35H170V69H81V56H73Z" stroke="#536f85" fill="#eef7fa" strokeWidth="2"/>
+      <rect x="82" y="36" width="78" height="32" fill="#a5e6da" style={{transformOrigin:'82px 52px',transform:`scaleX(${volume/max})`,transition:running?'transform .5s linear':'none'}}/>
+      <g data-testid="gas-piston" style={{transform:`translateX(${travel}px)`,transition:running?'transform .5s linear':'none'}}>
+        <rect x="88" y="48" width="88" height="8" fill="#a4b7c6" stroke="#536f85"/>
+        <rect x="82" y="36" width="8" height="32" rx="2" fill="#223d51"/>
+        <rect x="175" y="39" width="5" height="26" rx="2" fill="#486679"/>
+      </g>
+      <path d="M170 30V46M170 58V74M83 63H165" stroke="#7994a8" strokeWidth="3"/>
+      {Array.from({length:11},(_,i)=><path key={i} d={`M${82+i*7.8} 35v${i%5?5:10}`} stroke="#254557"/>)}
+      <path d="M94 70V83H84M154 70V83H164" stroke="#658090" strokeWidth="3" fill="none"/>
       <path d="M46 91V116L13 180Q10 190 21 190H99Q110 190 107 180L74 116V91Z" fill="#e7f4ff" stroke="#416681" strokeWidth="3"/>
       <rect x="42" y="85" width="36" height="13" rx="3" fill="#91603e"/>
       <path d="M39 135H81L105 184H15Z" fill="#98d9fc"/>

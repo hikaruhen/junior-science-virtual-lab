@@ -1,3 +1,4 @@
+import { Pipette } from './Pipette'
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -244,7 +245,7 @@ export function SubExpChemicalEquilibrium({
               viewBox="0 0 360 205"
               preserveAspectRatio="xMidYMid meet"
               className="h-full w-full max-h-full select-none"
-              data-testid="m08-eq-vessel-svg"
+              style={{touchAction:"none"}} data-testid="m08-eq-vessel-svg"
               role="img"
               aria-label={systemId === 'chromate_dichromate' ? '鉻酸鉀與二鉻酸鉀溶液顏色平衡示意圖' : 'N₂O₄ 與 NO₂ 密封玻璃管水浴變色平衡示意圖'}
             >
@@ -265,13 +266,11 @@ export function SubExpChemicalEquilibrium({
                 <rect width="56" height="52" rx="8" fill={['#bde5ff','#e2e8f0','#fecaca'][i]} stroke={tempC===no2TempC?'#186477':'white'} strokeWidth="2"/>
                 <text x="28" y="32" textAnchor="middle" fontSize="14" fontWeight="bold">{tempC}°C</text>
               </g>)}
-              {systemId==='chromate_dichromate'&&[1,-1].map(sign=><g key={sign} transform={`translate(${sign>0?192:316} 24)`} style={{cursor:'pointer'}} onClick={()=>changeAcid(Math.max(-5,Math.min(5,acidBaseShift+sign*1.5)))}>
-                <rect x="-5" y="-10" width="52" height="95" fill="transparent"/>
-                <path d="M15 22V56L21 70L27 56V22" fill="#d5effa" stroke="#406579"/>
-                <rect width="42" height="28" rx="9" fill={sign>0?'#bb4726':'#1366ab'}/>
-                <text x="21" y="20" textAnchor="middle" fill="white">{sign>0?'酸':'鹼'}</text>
-                {delta*sign>0&&<circle key={acidBaseShift} cx="21" cy="70" r="4" fill="#299ad6"><animate attributeName="cx" to={sign>0?65:-50} dur=".5s"/><animate attributeName="cy" to="93" dur=".5s"/><set attributeName="opacity" to="0" begin=".5s"/></circle>}
-              </g>)}
+              {systemId==='chromate_dichromate'&&[1,-1].map(sign=><Pipette key={sign}
+                id={sign>0?'acid-tip':'base-tip'} x={sign>0?184:332} y={96}
+                targetX={266} targetY={74} color={sign>0?'#bb4726':'#1366ab'} label={sign>0?'酸':'鹼'}
+                dispense={()=>changeAcid(Math.max(-5,Math.min(5,acidBaseShift+sign*1.5)))}/>)}
+              {systemId==='chromate_dichromate'&&<text x="180" y="145" textAnchor="middle" fontSize="12">拖至右杯</text>}
             </svg>
           </div>
 

@@ -212,7 +212,7 @@ describe('m08Engine', () => {
       elapsedTimeS: 20,
     });
     expect(obscured.isCrossObscured).toBe(true);
-    expect(obscured.crossVisibility01).toBeLessThan(0.1);
+    expect(obscured.crossVisibility01).toBe(0);
 
     const pt = buildThiosulfatePlotDataPoint('pt-1', 40, obscured.obscureTimeS);
     expect(pt.t).toBe(40);

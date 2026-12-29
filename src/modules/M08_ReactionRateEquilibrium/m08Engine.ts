@@ -681,7 +681,7 @@ export function evaluateThiosulfateObscuration(
   const reciprocalRatePerS = 1 / obscureTimeS;
 
   const progressRatio01 = Math.min(1.25, elapsedTimeS / obscureTimeS);
-  const crossVisibility01 = Math.max(0, Math.exp(-2.6 * (elapsedTimeS / obscureTimeS)));
+  const crossVisibility01 = Math.max(0, (Math.exp(-2.6 * progressRatio01) - Math.exp(-2.6)) / (1 - Math.exp(-2.6)));
   const isCrossObscured = elapsedTimeS >= obscureTimeS - 1e-6;
 
   // 有效碰撞比例隨溫度依波茲曼因子指數遞增

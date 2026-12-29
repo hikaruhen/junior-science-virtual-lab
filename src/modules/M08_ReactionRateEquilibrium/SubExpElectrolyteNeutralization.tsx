@@ -1,3 +1,4 @@
+import { Pipette } from './Pipette'
 import { useEffect, useMemo, useState } from 'react';
 import {
   Beaker,
@@ -101,6 +102,15 @@ export function SubExpElectrolyteNeutralization({
     if(canDose)setPending(v=>Number(Math.min(40-baseVolumeMl,v+amount).toFixed(2)))
   }
   function toggleFlow(){if(canDose)setFlow(v=>!v)}
+  useEffect(()=>{
+    if(!pending||flow)return
+    const timer=window.setTimeout(()=>{
+      setBaseVolumeMl(delivered)
+      setPending(0)
+    },2800)
+    return ()=>window.clearTimeout(timer)
+  },[pending,flow,delivered])
+
   function mix(){
     if(!pending)return
     setFlow(false);setBaseVolumeMl(delivered);setPending(0);setShakes(v=>v+1)
@@ -266,8 +276,6 @@ export function SubExpElectrolyteNeutralization({
       key: string;
       label: string;
       kind: 'cation' | 'anion' | 'neutral';
-      cx: number;
-      cy: number;
     }> = [];
     const totalCations = condResult.spec.cationCount;
     const totalAnions = condResult.spec.anionCount;
@@ -278,8 +286,6 @@ export function SubExpElectrolyteNeutralization({
         key: `cat-${i}`,
         label: condResult.spec.cationLabel,
         kind: 'cation',
-        cx: [77, 129, 160, 191, 243][tokens.length % 5],
-        cy: 139 + Math.floor(tokens.length / 5) * 26,
       });
     }
     for (let i = 0; i < totalAnions; i++) {
@@ -287,8 +293,6 @@ export function SubExpElectrolyteNeutralization({
         key: `an-${i}`,
         label: condResult.spec.anionLabel,
         kind: 'anion',
-        cx: [77, 129, 160, 191, 243][tokens.length % 5],
-        cy: 139 + Math.floor(tokens.length / 5) * 26,
       });
     }
     for (let i = 0; i < totalNeutrals; i++) {
@@ -296,8 +300,6 @@ export function SubExpElectrolyteNeutralization({
         key: `neu-${i}`,
         label: condResult.spec.neutralMoleculeLabel ?? '分子',
         kind: 'neutral',
-        cx: [77, 129, 160, 191, 243][tokens.length % 5],
-        cy: 139 + Math.floor(tokens.length / 5) * 26,
       });
     }
     return tokens;
@@ -455,24 +457,24 @@ export function SubExpElectrolyteNeutralization({
                 aria-label="電解質導電測試電路與燒杯離子示意圖"
               >
                 {/* 電路副本的電池、閘刀與燈座，端點依接線位置縮放 */}
-                <path d="M105 112V92H13V40H30 M110 40H150 M230 40H259V43H269 M341 57H362V92H215V112" stroke="#334155" strokeWidth="4" fill="none"/>
+                <path d="M24 112V92H13V40H30 M110 40H150 M230 40H259V43H269 M341 57H362V92H296V112" stroke="#334155" strokeWidth="4" fill="none"/>
                 <g transform="translate(30 10) scale(.5)"><path d="M0 60 H15 M149 60 H160" stroke="#697f83" strokeWidth="6"/><rect x="24" y="18" width="108" height="80" rx="8" fill="#285364"/><ellipse cx="24" cy="58" rx="12" ry="40" fill="#183b4b"/><ellipse cx="132" cy="58" rx="12" ry="40" fill="#d5aa51"/><rect x="140" y="45" width="12" height="27" rx="3" fill="#cbd0ca" stroke="#7d8985" strokeWidth="2"/><path d="M12 33 V83" stroke="#d2dad1" strokeWidth="3"/><text x="33" y="41" fill="#dce9e5" fontSize="22">−</text><text x="115" y="40" fill="#fff8e0" fontSize="20">+</text></g>
                 <g transform="translate(150 10) scale(.5)" onClick={handleTogglePower} style={{cursor:'pointer'}}><rect width="160" height="120" fill="transparent"/><rect x="18" y="25" width="124" height="75" rx="12" fill="#526c65"/><circle cx="38" cy="60" r="7" fill="#d5c591"/><circle cx="122" cy="60" r="7" fill="#d5c591"/><path d="M0 60 H38 M122 60 H160" stroke="#65858b" strokeWidth="5"/><path d={isPowerOn?"M38 60 L122 60":"M38 60 L112 18"} stroke="#ebc56a" strokeWidth="9" strokeLinecap="round"/></g>
                 <g transform="translate(269 8) scale(.45)"><circle cx="80" cy="33" r="54" fill="#ffd95a" opacity={light}/><circle cx="80" cy="33" r="30" fill={light ? "#fff2a1":"#e3e2ce"} stroke="#9b925f" strokeWidth="3"/><path d="M59 56 L59 69 H101 V56" fill="#dddcc8" stroke="#9b925f" strokeWidth="2"/><rect x="55" y="67" width="50" height="23" rx="4" fill="#859594" stroke="#546d70" strokeWidth="2"/><path d="M56 72 L104 68 M56 80 L104 76 M56 88 L104 84" stroke="#dce1d7" strokeWidth="3"/><path d="M80 66 V98" stroke="#fff6df" strokeWidth="11"/><rect x="58" y="91" width="44" height="7" rx="3" fill="#483c39" stroke="#f5e7c7" strokeWidth="1.5"/><path d="M72 98 H88 L85 104 H75 Z" fill="#c5aa63" stroke="#785d35" strokeWidth="2"/><path d="M0 78 H65 V42" fill="none" stroke="#657f85" strokeWidth="4"/><path d="M95 42 V62 H80 V110 H160" fill="none" stroke="#657f85" strokeWidth="4"/><path d="M65 42 L72 30 80 44 88 30 95 42" stroke="#a17d3e" strokeWidth="3" fill="none"/></g>
-                <text x="105" y="84" textAnchor="middle" fill="#0369a1" fontSize="10.5" fontWeight="800">− 負極</text>
-                <text x="215" y="84" textAnchor="middle" fill="#b91c1c" fontSize="10.5" fontWeight="800">+ 正極</text>
+                <text x="30" y="84" textAnchor="middle" fill="#0369a1" fontSize="10.5" fontWeight="800">− 負極</text>
+                <text x="296" y="84" textAnchor="middle" fill="#b91c1c" fontSize="10.5" fontWeight="800">+ 正極</text>
                 {/* chemistry 副本的玻璃槽液面與金屬電極 */}
                 <defs><linearGradient id="m8liquid" x2="0" y2="1"><stop stopColor="#bce9ef"/><stop offset="1" stopColor="#61b7d1"/></linearGradient></defs>
-                <path d="M 55 110 L 55 218 Q 55 228 65 228 L 255 228 Q 265 228 265 218 L 265 110" fill="none" stroke="#334155" strokeWidth="3" />
-                <rect x="58" y="126" width="204" height="99" rx="6" fill={condResult.spec.isAqueous ? 'url(#m8liquid)' : '#f1f5f9'} opacity="0.85" />
-                {condResult.spec.isAqueous&&<path d="M58 126H262" stroke="#70abc4" strokeWidth="2"/>}
-                {[105,215].map(x=><g key={x} transform={`translate(${x} 102) scale(.47)`}>
+                <path d="M 6 110 V218 Q6 228 16 228 H304 Q314 228 314 218 V110" fill="none" stroke="#334155" strokeWidth="3" />
+                <rect x="9" y="126" width="302" height="99" rx="6" fill={condResult.spec.isAqueous ? 'url(#m8liquid)' : '#f1f5f9'} opacity="0.85" />
+                {condResult.spec.isAqueous&&<path d="M9 126H311" stroke="#70abc4" strokeWidth="2"/>}
+                {[24,296].map(x=><g key={x} transform={`translate(${x} 102) scale(.47)`}>
                   <rect x="-15" width="30" height="204" rx="4" fill="#243749" stroke="#506761"/>
                   <path d="M-10 5V200" stroke="#657989" strokeWidth="4"/>
                 </g>)}
                 {isPowerOn && condResult.bulbBrightness !== 'off' && condResult.spec.isAqueous ? (
                   <g data-testid="m08-ion-drift-cues">
-                    <text x="160" y="220" textAnchor="middle" fill="#0f172a" fontSize="9.5" fontWeight="700">← 陽離子(+)游向負極 ｜ 陰離子(−)游向正極 →</text>
+                    <text x="160" y="239" textAnchor="middle" fill="#0f172a" fontSize="9.5" fontWeight="700">← 陽離子(+)游向負極 ｜ 陰離子(−)游向正極 →</text>
                   </g>
                 ) : null}
                 {condResult.spec.id === 'nacl_solid' ? (
@@ -493,21 +495,30 @@ export function SubExpElectrolyteNeutralization({
                   </g>
                 ) : (
                   <g>
-                    {ionTokens.map((tk) => (
-                      <g key={tk.key}>
-                        {light > 0 && tk.kind !== 'neutral' && <animateTransform attributeName="transform" type="translate" from="0 0" to={tk.kind==='cation'?'-10 0':'10 0'} dur="1.3s" repeatCount="indefinite"/>}
-                        <circle cx={tk.cx} cy={tk.cy} r={tk.kind === 'neutral' ? 9 : 10} fill={tk.kind === 'cation' ? '#0284c7' : tk.kind === 'anion' ? '#ea580c' : '#64748b'} />
-                        <text x={tk.cx} y={tk.cy + 3} textAnchor="middle" fill="#ffffff" fontSize={tk.label.length > 4 ? 5 : 7.5} fontWeight="700">{sourceMode === 'unknown' ? (tk.kind === 'neutral' ? '分子' : tk.kind === 'cation' ? '+' : '−') : tk.label}</text>
+                    {ionTokens.map((tk,i)=>{
+                      const positive=tk.kind==='cation'
+                      const neutral=tk.kind==='neutral'
+                      const count=positive?condResult.spec.cationCount:condResult.spec.anionCount
+                      const index=positive?i:i-condResult.spec.cationCount
+                      const moving=light>0&&!neutral
+                      const cy=neutral?(condResult.spec.cationCount?204:150+Math.floor(i/5)*36):positive?143:175
+                      const cx=58+(i%5)*51
+                      const label=sourceMode==='unknown'?(neutral?'分子':positive?'+':'−'):tk.label
+                      return <g data-carrier={tk.kind} key={effectiveSpecimenId+tk.key+moving} transform={neutral?`translate(${condResult.spec.cationCount?40+(i%8)*34:cx} 0)`:`translate(${46+(index+.5)*228/count} 0)`}>
+                        {moving&&<><animateTransform attributeName="transform" type="translate" from={positive?'274 0':'46 0'} to={positive?'46 0':'274 0'} begin={-6*(index+.5)/count+'s'} dur="6s" repeatCount="indefinite"/>
+                          <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.05;.95;1" begin={-6*(index+.5)/count+'s'} dur="6s" repeatCount="indefinite"/></>}
+                        <circle cy={cy} r={neutral?11:count===8?13.5:15} fill={positive?'#0369a1':neutral?'#475569':'#c2410c'} stroke="white"/>
+                        <text y={cy+4} textAnchor="middle" fill="white" fontSize={neutral&&label.length>3?7:label.length>4?8:label.length>2?11:14} fontWeight="bold">{label}</text>
                       </g>
-                    ))}
+                    })}
                   </g>
                 )}
                 {showLitmusDip && (
                   <g data-testid="m08-litmus-strip-visual">
-                    <rect x="292" y="112" width="112" height="96" rx="8" fill="#ffffff" stroke="#cbd5e1" />
-                    <text x="348" y="132" textAnchor="middle" fill="#0f172a" fontSize="11" fontWeight="700">石蕊試紙結果</text>
-                    <rect x="312" y="144" width="72" height="24" rx="4" fill={condResult.phAnalysis?.litmus?.hex ?? '#cbd5e1'} />
-                    <text x="348" y="188" textAnchor="middle" fill="#334155" fontSize="11" fontWeight="700">
+                    <rect x="317" y="112" width="100" height="96" rx="8" fill="#ffffff" stroke="#cbd5e1" />
+                    <text x="367" y="132" textAnchor="middle" fill="#0f172a" fontSize="11" fontWeight="700">石蕊試紙結果</text>
+                    <rect x="331" y="144" width="72" height="24" rx="4" fill={condResult.phAnalysis?.litmus?.hex ?? '#cbd5e1'} />
+                    <text x="367" y="188" textLength="90" lengthAdjust="spacingAndGlyphs" textAnchor="middle" fill="#334155" fontSize="11" fontWeight="700">
                       {condResult.phAnalysis?.litmus ? `${condResult.phAnalysis.litmus.colorZh}（${condResult.phAnalysis.classificationZh}）` : '乾燥固體無法測'}
                     </text>
                   </g>
@@ -591,12 +602,12 @@ export function SubExpElectrolyteNeutralization({
                   已混合 {baseVolumeMl.toFixed(2)} mL
                 </span>
                 <span data-testid="m08-neut-status-badge" className="rounded-full border border-teal-300 bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-950">
-                  {!prepared?'移取鹽酸':pending?'搖勻後更新':neutResult.statusLabelZh}
+                  {!prepared?'移取鹽酸':pending?'混合中':neutResult.statusLabelZh}
                 </span>
             </div>
             </div>
             <div className="flex-1 min-h-0 bg-slate-50">
-              <svg viewBox="0 0 520 290" className="w-full h-full font-bold text-sm" fill="#19384c" data-testid="m08-neutralization-svg">
+              <svg viewBox="0 0 520 290" className="w-full h-full font-bold text-sm" fill="#19384c" style={{touchAction:"none"}} data-testid="m08-neutralization-svg">
                 <defs>
                   <linearGradient id="tube"><stop stopColor="#96bccc"/><stop offset=".4" stopColor="white"/><stop offset="1" stopColor="#bddbea"/></linearGradient>
                   <clipPath id="cone"><path d="M245 185V205L200 267Q197 275 210 275H310Q323 275 320 267L275 205V185Z"/></clipPath>
@@ -617,24 +628,32 @@ export function SubExpElectrolyteNeutralization({
                   <circle cx="260" cy="152" r="7" fill="white" stroke="#365767"/>
                 </g>
                 <text x="316" y="155">{flow?'關閉旋塞':'旋塞 · 連滴'}</text>
-                <g onClick={prepare} style={{cursor:'pointer'}}>
-                  <rect x="6" y="9" width="113" height="130" fill="transparent"/>
-                  <path d="M57 30V103L60 125L63 103V30" fill="url(#tube)" stroke="#335767"/>
-                  <ellipse cx="60" cy="73" rx="12" ry="26" fill="#b3dffa" stroke="#335767"/>
-                  <rect x="48" y="10" width="24" height="29" rx="12" fill="#ab4147"/>
-                  <text x="7" y="149">HCl · 1 M</text><text x="7" y="169">20.00 mL</text>
-                </g>
+                <text x="7" y="149">HCl · 1 M</text><text x="7" y="169">20.00 mL</text>
+                {!prepared&&<text x="7" y="195">拖到瓶口</text>}
                 <g onClick={mix} style={{cursor:'pointer'}}>
                   <animateTransform key={shakes} attributeName="transform" type="rotate" values="0 260 250;-7 260 250;7 260 250;0 260 250" dur={shakes?'0.45s':'0s'}/>
                   <path d="M240 185H245V205L200 267Q197 275 210 275H310Q323 275 320 267L275 205V185H280" stroke="#487084" strokeWidth="3" fill="#ebf6fc"/>
                   <g clipPath="url(#cone)">
-                    {prepared&&!isEvaporated&&<rect x="197" y={256-delivered*.8} width="130" height="60" fill={ready&&activeIndicatorMatch?.colorKey!=='colorless'?activeIndicatorMatch?.hex:'#cdeafb'} opacity=".75"/>}
-                    {pending>0&&<ellipse cx="260" cy={260-delivered*.8} rx="18" ry="6" fill={indicatorId==='litmus'?'blue':indicatorId==='universal'?'purple':'#ef379a'}/>}
+                    {prepared&&!isEvaporated&&<rect x="197" y={256-delivered*.8} width="130" height="60" fill={ready&&activeIndicatorMatch?.colorKey!=='colorless'?activeIndicatorMatch?.hex:'#cdeafb'} opacity=".75" style={{transition:"fill .5s"}}/>}
+                    {pending>0&&<svg x="196" y={256-delivered*.8} width="128" height="56" overflow="hidden">
+                      <defs><radialGradient id="plume"><stop stopColor={indicatorId==='litmus'?'#3742bc':indicatorId==='universal'?'#872ec9':'#ec348f'}/><stop offset="1" stopColor={indicatorId==='litmus'?'#3742bc':indicatorId==='universal'?'#872ec9':'#ec348f'} stopOpacity="0"/></radialGradient></defs>
+                      <style>{`
+                        @keyframes m8Diffuse {
+                          0% { transform:translate(64px,1px) scale(.12,.1);opacity:1 }
+                          32% { transform:translate(56px,9px) scale(.35,.3);opacity:.85 }
+                          66% { transform:translate(70px,16px) scale(.6,.55) }
+                          100% { transform:translate(64px,19px) scale(1);opacity:var(--final) }
+                        }
+                      `}</style>
+                      <ellipse key={flow?'pour':pending} rx="105" ry="56" fill="url(#plume)"
+                        style={{'--final':flow?.65:delivered<=20?0:.8,animation:flow?'m8Diffuse 1.6s alternate infinite':'m8Diffuse 2.8s ease-out forwards'} as React.CSSProperties}/>
+                    </svg>}
                     {isEvaporated&&Array.from({length:13},(_,i)=><rect key={i} x={210+i*7} y={264+i%3*2} width="7" height="7" fill="white" stroke="#789"/>)}
                   </g>
                 </g>
-                {pending>0&&<circle key={pending} cx="260" cy="180" r="3" fill="#209ccb"><animate attributeName="cy" from="180" to={256-delivered*.8} dur=".15s" fill="freeze"/></circle>}
-                <text x="333" y="207">{!prepared?'先移取鹽酸':!ready?'選上方指示劑':pending?'局部變色，請搖勻':isEvaporated?'白色食鹽晶體':activeIndicatorMatch?.colorZh}</text>
+                <Pipette id="hcl-tip" long x={60} y={125} targetX={247} targetY={181} label="HCl" color="#ad3d49" dispense={prepare} disabled={prepared}/>
+                {pending>0&&<circle key={pending} cx="260" cy="180" r="3" fill="#209ccb" ref={node=>{if(node)node.animate([{transform:'translateY(0)'},{transform:`translateY(${76-delivered*.8}px)`,opacity:0}],{duration:200,fill:'forwards'})}}/>}
+                <text x="333" y="207">{!prepared?'先移取鹽酸':!ready?'選上方指示劑':pending?'擴散中 · 可搖勻':isEvaporated?'白色食鹽晶體':activeIndicatorMatch?.colorZh}</text>
                 <text x="333" y="230" fontSize="13">{ready&&!pending&&!isEvaporated&&indicatorId==='phenolphthalein'&&baseVolumeMl>20?'紅色保留 · 已達或超過終點':''}</text>
                 <text x="333" y="254">當量點 · 酸鹼等莫耳</text>
               </svg>
