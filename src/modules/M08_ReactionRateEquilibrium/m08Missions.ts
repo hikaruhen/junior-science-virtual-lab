@@ -148,7 +148,10 @@ export const M08_MISSIONS: readonly M08MissionSpec[] = [
     ],
     evaluate: (state) => {
       const distinctTemps = new Set(
-        state.t2Trials.map((tr) => Math.round(tr.temperatureC)),
+        state.t2Trials
+          .filter(tr => Number.isFinite(tr.temperatureC) && Number.isFinite(tr.timeS) &&
+            tr.timeS > 0 && Math.abs(tr.timeS * tr.reciprocalRatePerS - 1) < 1e-8)
+          .map(tr => tr.temperatureC),
       ).size;
       const hasEnoughTrials = distinctTemps >= 3;
       const hasCorrectChoice =

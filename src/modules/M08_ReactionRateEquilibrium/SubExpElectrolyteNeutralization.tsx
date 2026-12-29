@@ -218,7 +218,7 @@ export function SubExpElectrolyteNeutralization({
       id: `m08-neut-${Date.now()}`,
       t: Number(baseVolumeMl.toFixed(1)),
       series: {
-        pH: Number(neutResult.thermal.phAnalysis.pH.toFixed(2)),
+        pH: neutResult.thermal.phAnalysis.pH,
         tempC: Number(neutResult.thermal.solutionTempC.toFixed(2)),
       },
       note: `加入 NaOH ${baseVolumeMl} mL｜pH ${neutResult.thermal.phAnalysis.pH.toFixed(2)}｜${neutResult.thermal.solutionTempC.toFixed(2)} °C`,
@@ -252,8 +252,8 @@ export function SubExpElectrolyteNeutralization({
         key: `cat-${i}`,
         label: condResult.spec.cationLabel,
         kind: 'cation',
-        cx: 78 + ((i * 37) % 130),
-        cy: 132 + ((i * 29) % 72),
+        cx: [77, 129, 160, 191, 243][tokens.length % 5],
+        cy: 139 + Math.floor(tokens.length / 5) * 26,
       });
     }
     for (let i = 0; i < totalAnions; i++) {
@@ -261,8 +261,8 @@ export function SubExpElectrolyteNeutralization({
         key: `an-${i}`,
         label: condResult.spec.anionLabel,
         kind: 'anion',
-        cx: 92 + ((i * 41) % 126),
-        cy: 144 + ((i * 31) % 64),
+        cx: [77, 129, 160, 191, 243][tokens.length % 5],
+        cy: 139 + Math.floor(tokens.length / 5) * 26,
       });
     }
     for (let i = 0; i < totalNeutrals; i++) {
@@ -270,8 +270,8 @@ export function SubExpElectrolyteNeutralization({
         key: `neu-${i}`,
         label: condResult.spec.neutralMoleculeLabel ?? '分子',
         kind: 'neutral',
-        cx: 76 + ((i * 33) % 140),
-        cy: 136 + ((i * 23) % 74),
+        cx: [77, 129, 160, 191, 243][tokens.length % 5],
+        cy: 139 + Math.floor(tokens.length / 5) * 26,
       });
     }
     return tokens;
@@ -397,7 +397,7 @@ export function SubExpElectrolyteNeutralization({
                   {formatPhysicalState(condResult.conductivityState).text}
                 </span>
                 <span data-testid="m08-cond-ph-readout" className="font-mono text-base sm:text-lg font-extrabold text-indigo-800">
-                  {sourceMode === 'unknown' && !showLitmusDip ? 'pH 待測' : `pH ${formattedPh.text}`}
+                  {sourceMode === 'unknown' && !showLitmusDip ? '石蕊待測' : sourceMode === 'unknown' ? condResult.phAnalysis?.classificationZh : `pH ${formattedPh.text}`}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -470,14 +470,14 @@ export function SubExpElectrolyteNeutralization({
                         </g>
                       );
                     })}
-                    <text x="160" y="160" textAnchor="middle" fill="#475569" fontSize="11" fontWeight="700">固態晶格固定（離子無法移動）</text>
+                    <text x="160" y="160" textAnchor="middle" fill="#475569" fontSize="11" fontWeight="700">離子固定於晶格</text>
                   </g>
                 ) : (
                   <g>
                     {ionTokens.map((tk) => (
                       <g key={tk.key}>
                         <circle cx={tk.cx} cy={tk.cy} r={tk.kind === 'neutral' ? 9 : 10} fill={tk.kind === 'cation' ? '#0284c7' : tk.kind === 'anion' ? '#ea580c' : '#64748b'} />
-                        <text x={tk.cx} y={tk.cy + 3} textAnchor="middle" fill="#ffffff" fontSize="7.5" fontWeight="700">{tk.label.slice(0, 4)}</text>
+                        <text x={tk.cx} y={tk.cy + 3} textAnchor="middle" fill="#ffffff" fontSize={tk.label.length > 4 ? 5 : 7.5} fontWeight="700">{sourceMode === 'unknown' ? (tk.kind === 'neutral' ? '分子' : tk.kind === 'cation' ? '+' : '−') : tk.label}</text>
                       </g>
                     ))}
                   </g>
@@ -556,7 +556,7 @@ export function SubExpElectrolyteNeutralization({
             <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-3 py-1.5">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="flex items-baseline gap-1 text-xs font-bold text-slate-700">
-                  pH
+                  {isEvaporated ? '蒸發前 pH' : 'pH'}
                   <span data-testid="m08-neut-ph" className="font-mono text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums">
                     {neutResult.thermal.phAnalysis.pH.toFixed(2)}
                   </span>
@@ -576,11 +576,11 @@ export function SubExpElectrolyteNeutralization({
               </div>
 
               <div className="flex flex-wrap items-center gap-1 font-mono text-xs font-bold">
-                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-900">H⁺:{neutResult.ionCounts.hPlus}</span>
+                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-900">H⁺ + OH⁻ → H₂O　H⁺:{neutResult.ionCounts.hPlus}</span>
                 <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-900">OH⁻:{neutResult.ionCounts.ohMinus}</span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-800">Na⁺:{neutResult.ionCounts.naPlus}</span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-800">Cl⁻:{neutResult.ionCounts.clMinus}</span>
-                <span className="rounded bg-teal-50 px-1.5 py-0.5 text-teal-900">H₂O:{neutResult.ionCounts.waterProduced}</span>
+                <span className="rounded bg-teal-50 px-1.5 py-0.5 text-teal-900">生成水:{neutResult.ionCounts.waterProduced}</span>
               </div>
             </div>
 
@@ -593,6 +593,7 @@ export function SubExpElectrolyteNeutralization({
                 role="img"
                 aria-label="酸鹼中和燒杯顏色、溫度計升溫與蒸發結晶示意圖"
               >
+                <text x="165" y="34" textAnchor="middle" fontSize="12" fill="#334155" fontWeight="700">鹽酸 20 mL ＋ 等濃度 NaOH {baseVolumeMl} mL</text>
                 <path d="M 85 52 L 85 186 Q 85 196 95 196 L 235 196 Q 245 196 245 186 L 245 52" fill="none" stroke="#334155" strokeWidth="3" />
                 {!isEvaporated ? (
                   <rect x="88" y={140 - Math.min(55, baseVolumeMl * 1.1)} width="154" height={53 + Math.min(55, baseVolumeMl * 1.1)} rx="5" fill={activeIndicatorMatch?.hex ?? '#22c55e'} opacity="0.72" />
@@ -614,7 +615,7 @@ export function SubExpElectrolyteNeutralization({
                 <rect x="301" y={168 - Math.min(120, Math.max(8, (neutResult.thermal.solutionTempC - 20) * 8))} width="12" height={Math.min(120, Math.max(8, (neutResult.thermal.solutionTempC - 20) * 8)) + 8} rx="4" fill="#dc2626" />
                 <text x="348" y="88" textAnchor="start" fill="#0f172a" fontSize="12" fontWeight="700">{formattedTemp.text}</text>
                 <text x="348" y="106" textAnchor="start" fill="#b91c1c" fontSize="10.5" fontWeight="700">+{neutResult.thermal.temperatureRiseC.toFixed(2)} °C</text>
-                <text x="348" y="124" textAnchor="start" fill="#475569" fontSize="10">放熱中和</text>
+                <text x="348" y="124" textAnchor="start" fill="#475569" fontSize="10">{isEvaporated ? '蒸發前讀值' : baseVolumeMl ? '中和放熱' : '起始溫度'}</text>
               </svg>
             </div>
           </div>
@@ -627,7 +628,7 @@ export function SubExpElectrolyteNeutralization({
                   key={stepMl}
                   type="button"
                   data-testid={`m08-neut-add-${stepMl}`}
-                  onClick={() => setBaseVolumeMl((prev) => Math.min(40, prev + stepMl))}
+                  onClick={() => { setIsEvaporated(false); setBaseVolumeMl((prev) => Math.min(40, prev + stepMl)); }}
                   className="min-h-[44px] min-w-[44px] rounded-xl border border-teal-700 bg-teal-50 px-2.5 text-xs font-bold text-teal-950 hover:bg-teal-100"
                 >
                   +{stepMl} mL
@@ -644,7 +645,7 @@ export function SubExpElectrolyteNeutralization({
                 step={1}
                 value={baseVolumeMl}
                 data-testid="m08-neut-volume-slider"
-                onChange={(e) => setBaseVolumeMl(Number(e.target.value))}
+                onChange={(e) => { setIsEvaporated(false); setBaseVolumeMl(Number(e.target.value)); }}
                 className="min-h-[44px] flex-1 accent-teal-700"
               />
               <span className="w-12 shrink-0 text-right font-mono text-teal-800">{baseVolumeMl}mL</span>
@@ -653,6 +654,8 @@ export function SubExpElectrolyteNeutralization({
             <button
               type="button"
               data-testid="m08-neut-evaporate"
+              disabled={!neutResult.thermal.isAtEquivalence}
+              title="恰好中和後可蒸發得到食鹽"
               aria-pressed={isEvaporated}
               onClick={() => setIsEvaporated((prev) => !prev)}
               className={`inline-flex min-h-[44px] items-center gap-1 rounded-xl border px-3 text-xs font-bold ${
@@ -660,7 +663,7 @@ export function SubExpElectrolyteNeutralization({
               }`}
             >
               <Flame className="h-4 w-4" aria-hidden="true" />
-              <span>{isEvaporated ? '已結晶' : '加熱蒸發'}</span>
+              <span>{isEvaporated ? '返回溶液' : neutResult.thermal.isAtEquivalence ? '加熱蒸發' : '中和後可蒸發'}</span>
             </button>
             <button
               type="button"

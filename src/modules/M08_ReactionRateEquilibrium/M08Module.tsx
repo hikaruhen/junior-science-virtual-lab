@@ -33,6 +33,7 @@ export interface M08ModuleProps {
   onSubExperimentChange?: (subExp: M08SubExperimentId) => void;
   mode?: SimulationMode;
   playIntent?: PlayIntentState;
+  onSetPlaying?: (playing: boolean) => void;
   resetCounter?: number;
   onRecordDataPoint?: (point: DataPoint) => void;
   onElectrolyteObservationChange?: (obs: SubExpElectrolyteObservation) => void;
@@ -75,6 +76,7 @@ export function M08Module({
   activeSubExperiment,
   onSubExperimentChange,
   playIntent,
+  onSetPlaying,
   resetCounter = 0,
   onRecordDataPoint,
   onElectrolyteObservationChange,
@@ -93,18 +95,6 @@ export function M08Module({
       setInternalSubExp(next);
     }
     onSubExperimentChange?.(next);
-  };
-
-  const handleElectrolyteObs = (obs: SubExpElectrolyteObservation) => {
-    onElectrolyteObservationChange?.(obs);
-  };
-
-  const handleReactionRateObs = (obs: SubExpReactionRateObservation) => {
-    onReactionRateObservationChange?.(obs);
-  };
-
-  const handleEquilibriumObs = (obs: SubExpChemicalEquilibriumObservation) => {
-    onEquilibriumObservationChange?.(obs);
   };
 
   return (
@@ -130,7 +120,7 @@ export function M08Module({
                 aria-selected={isActive}
                 title={tab.subtitle}
                 onClick={() => handleSelectSubExp(tab.id)}
-                className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                   isActive
                     ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
                     : 'border-slate-300 bg-white text-slate-900 hover:bg-slate-100'
@@ -144,7 +134,7 @@ export function M08Module({
                   <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 )}
                 <span className="truncate">
-                  {tab.badge} · {tab.title}
+                  {tab.title}
                 </span>
               </button>
             );
@@ -164,15 +154,16 @@ export function M08Module({
             playIntent={currentSubExp === 'sub1_electrolyte' ? playIntent : undefined}
             resetCounter={effectiveResetCounter}
             onRecordDataPoint={onRecordDataPoint}
-            onObservationChange={handleElectrolyteObs}
+            onObservationChange={onElectrolyteObservationChange}
           />
         </div>
         <div className={currentSubExp === 'sub2_reaction_rate' ? 'flex flex-1 min-h-0 flex-col overflow-hidden' : 'hidden'}>
           <SubExpReactionRate
+            onSetPlaying={onSetPlaying}
             playIntent={currentSubExp === 'sub2_reaction_rate' ? playIntent : undefined}
             resetCounter={effectiveResetCounter}
             onRecordDataPoint={onRecordDataPoint}
-            onObservationChange={handleReactionRateObs}
+            onObservationChange={onReactionRateObservationChange}
           />
         </div>
         <div className={currentSubExp === 'sub3_equilibrium' ? 'flex flex-1 min-h-0 flex-col overflow-hidden' : 'hidden'}>
@@ -180,7 +171,7 @@ export function M08Module({
             playIntent={currentSubExp === 'sub3_equilibrium' ? playIntent : undefined}
             resetCounter={effectiveResetCounter}
             onRecordDataPoint={onRecordDataPoint}
-            onObservationChange={handleEquilibriumObs}
+            onObservationChange={onEquilibriumObservationChange}
           />
         </div>
       </div>

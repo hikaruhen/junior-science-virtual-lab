@@ -414,9 +414,9 @@ export function evaluateNeutralizationExperiment(
     };
   }
 
-  // 以每 2 mL 對應 1 單位模型粒子，清楚視覺化離子消長與電中性
-  const clMinus = Math.round(acidVolumeMl / 2);
-  const naPlus = Math.round(baseVolumeMl / 2);
+  // 以每 1 mL 對應 1 單位模型粒子，清楚視覺化離子消長與電中性
+  const clMinus = acidVolumeMl;
+  const naPlus = baseVolumeMl;
   const waterProduced = Math.min(clMinus, naPlus);
   const hPlus = Math.max(0, clMinus - naPlus);
   const ohMinus = Math.max(0, naPlus - clMinus);
@@ -723,7 +723,7 @@ export function buildThiosulfatePlotDataPoint(
   const rate = measuredTimeS > 0 ? 1 / measuredTimeS : 0;
   return {
     id,
-    t: Number(temperatureC.toFixed(1)),
+    t: temperatureC,
     series: {
       reciprocalRate: physicalValue(rate, {
         label: '反應速率 1/t (s⁻¹)',

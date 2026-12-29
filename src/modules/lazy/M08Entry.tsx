@@ -27,6 +27,7 @@ export default function M08Entry({
   playIntent,
   resetCounter,
   initialSubIndex,
+  onSetPlaying,
   activeMissionId,
   completedMissionIds,
   onSelectMission,
@@ -54,16 +55,24 @@ export default function M08Entry({
   useEffect(() => {
     const idx = SUB_IDS.indexOf(activeSubExp) + 1;
     onSubExperimentChange?.(idx > 0 ? idx : 1, activeSubExp);
-    onMicroLensSync?.({
-      mode: activeSubExp === 'sub1_electrolyte' ? 'dissociation' : 'reaction',
-    });
+
   }, [activeSubExp, onSubExperimentChange, onMicroLensSync]);
+
+  useEffect(() => {
+    if (activeSubExp !== 'sub2_reaction_rate') onSetPlaying?.(false);
+  }, [activeSubExp, onSetPlaying]);
 
   const handleElectrolyteObs = useCallback(
     (obs: SubExpElectrolyteObservation) => {
       const spec = getConductivitySpecimen(obs.selectedSpecimenId);
-      if (spec.particleElectrolyteId) {
-        onMicroLensSync?.({ electrolyteId: spec.particleElectrolyteId });
+      if (activeSubExp === 'sub1_electrolyte') {
+        const mixing = obs.subTab === 'neutralization';
+        const ions = mixing ? (obs.baseVolumeMl === 0 ? 'HCl' : 'NaCl') : spec.isAqueous && spec.id !== 'ch3cooh_aq' ? spec.particleElectrolyteId : null;
+        onMicroLensSync?.({
+          mode: ions && !(mixing && obs.hasEvaporatedSalt) ? 'dissociation' : 'thermal',
+          electrolyteId: ions ?? 'NaCl',
+          temperatureC: mixing ? obs.solutionTempC : 25,
+        });
       }
       setMissionState((prev) => ({
         ...prev,
@@ -79,7 +88,7 @@ export default function M08Entry({
         },
       }));
     },
-    [onMicroLensSync],
+    [activeSubExp, onMicroLensSync],
   );
 
   const handleReactionRateObs = useCallback(
@@ -87,7 +96,8 @@ export default function M08Entry({
       if (activeSubExp === 'sub2_reaction_rate') {
         onMicroLensSync?.({
           activationEnergy: DEFAULT_ACTIVATION_ENERGY * obs.activationEnergyRelative,
-          ...(obs.scenario === 'thiosulfate' ? { temperatureC: obs.temperatureC } : {}),
+          mode: 'reaction',
+          temperatureC: obs.scenario === 'thiosulfate' ? obs.temperatureC : 25,
         });
       }
       setMissionState((prev) => ({
@@ -100,8 +110,12 @@ export default function M08Entry({
 
   const handleEquilibriumObs = useCallback(
     (obs: SubExpChemicalEquilibriumObservation) => {
-      if (activeSubExp === 'sub3_equilibrium' && obs.systemId === 'no2_n2o4') {
-        onMicroLensSync?.({ temperatureC: obs.temperatureC });
+      if (activeSubExp === 'sub3_equilibrium') {
+        onMicroLensSync?.({
+          mode: 'reaction',
+          activationEnergy: DEFAULT_ACTIVATION_ENERGY,
+          temperatureC: obs.systemId === 'no2_n2o4' ? obs.temperatureC : 25,
+        });
       }
       setMissionState((prev) => ({
         ...prev,
@@ -128,6 +142,7 @@ export default function M08Entry({
         onSubExperimentChange={setActiveSubExp}
         mode={mode}
         playIntent={playIntent}
+        onSetPlaying={onSetPlaying}
         resetCounter={resetCounter}
         onRecordDataPoint={onRecordDataPoint}
         onElectrolyteObservationChange={handleElectrolyteObs}

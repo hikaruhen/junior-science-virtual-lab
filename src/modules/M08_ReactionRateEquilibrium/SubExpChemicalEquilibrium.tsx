@@ -70,9 +70,24 @@ export function SubExpChemicalEquilibrium({
     return evaluateNo2N2o4Equilibrium(no2TempC);
   }, [systemId, acidBaseShift, no2TempC]);
 
+  // 分別保留兩套系統上一次擾動前的條件。
+  const [previousAcid, setPreviousAcid] = useState(0);
+  const [previousTemp, setPreviousTemp] = useState(25);
+  const changeAcid = (next: number) => {
+    setPreviousAcid(acidBaseShift);
+    setAcidBaseShift(next);
+  };
+  const changeTemp = (next: number) => {
+    setPreviousTemp(no2TempC);
+    setNo2TempC(next);
+  };
+  const delta = systemId === 'chromate_dichromate'
+    ? acidBaseShift - previousAcid : no2TempC - previousTemp;
+  const direction = delta > 0 ? 'forward' : delta < 0 ? 'reverse' : 'balanced';
+
   const rateCurve = useMemo(
-    () => simulateEquilibriumRateCurve(result.shiftDirection, 10),
-    [result.shiftDirection],
+    () => simulateEquilibriumRateCurve(direction, 10),
+    [direction],
   );
 
   useEffect(() => {
@@ -81,7 +96,7 @@ export function SubExpChemicalEquilibrium({
       acidBaseShift,
       temperatureC: no2TempC,
       colorNameZh: result.colorNameZh,
-      shiftDirection: result.shiftDirection,
+      shiftDirection: direction,
       forwardRatio01: result.forwardRatio01,
       reverseRatio01: result.reverseRatio01,
     });
@@ -90,7 +105,7 @@ export function SubExpChemicalEquilibrium({
     acidBaseShift,
     no2TempC,
     result.colorNameZh,
-    result.shiftDirection,
+    direction,
     result.forwardRatio01,
     result.reverseRatio01,
     onObservationChange,
@@ -156,8 +171,8 @@ export function SubExpChemicalEquilibrium({
     };
   }, [rateCurve]);
 
-  const forwardCount = Math.max(1, Math.round(result.forwardRatio01 * 10));
-  const reverseCount = Math.max(1, Math.round(result.reverseRatio01 * 10));
+  const forwardCount = Math.round(result.forwardRatio01 * 10);
+  const reverseCount = 10 - forwardCount;
   const formattedState = formatPhysicalState(result.state);
 
   return (
@@ -218,11 +233,11 @@ export function SubExpChemicalEquilibrium({
               </span>
             </span>
             <span data-testid="m08-eq-shift-badge" className="rounded-full border border-teal-300 bg-teal-50 px-2.5 py-0.5 text-xs font-extrabold text-teal-900">
-              {result.shiftDirection === 'forward' ? '向右移動（正反應佔優）' : result.shiftDirection === 'reverse' ? '向左移動（逆反應佔優）' : '動態平衡 (rf = rr)'}
+              {direction === 'forward' ? '這次向右移動（正速率較大）' : direction === 'reverse' ? '這次向左移動（逆速率較大）' : '動態平衡 (rf = rr)'}
             </span>
           </div>
           <span className="font-mono text-sm sm:text-base font-extrabold text-slate-800 tabular-nums">
-            {(result.reverseRatio01 * 100).toFixed(0)}% : {(result.forwardRatio01 * 100).toFixed(0)}%
+            平衡時正逆速率相等　組成示意（左 : 右） {(result.reverseRatio01 * 100).toFixed(0)}% : {(result.forwardRatio01 * 100).toFixed(0)}%
           </span>
         </div>
 
@@ -241,10 +256,10 @@ export function SubExpChemicalEquilibrium({
                   <rect x="75" y="44" width="210" height="122" rx="8" fill={result.solutionHex} style={{ transition: 'fill 300ms ease' }} />
                   <path d="M 72 32 L 72 162 Q 72 170 80 170 L 280 170 Q 288 170 288 162 L 288 32" fill="none" stroke="#334155" strokeWidth="3" />
                   {Array.from({ length: reverseCount }).map((_, idx) => (
-                    <circle key={`cro4-${idx}`} cx={98 + ((idx * 37) % 156)} cy={64 + ((idx * 29) % 86)} r="9" fill="#fef08a" stroke="#a16207" strokeWidth="1.5" />
+                    <circle key={`cro4-${idx}`} cx={100 + (idx % 5) * 40} cy={79 + Math.floor(idx / 5) * 48} r="9" fill="#fef08a" stroke="#a16207" strokeWidth="1.5" />
                   ))}
                   {Array.from({ length: forwardCount }).map((_, idx) => (
-                    <ellipse key={`cr2o7-${idx}`} cx={112 + ((idx * 41) % 146)} cy={74 + ((idx * 31) % 78)} rx="12" ry="8" fill="#c2410c" stroke="#fff7ed" strokeWidth="1.5" />
+                    <ellipse key={`cr2o7-${idx}`} cx={260 - (idx % 5) * 40} cy={127 - Math.floor(idx / 5) * 48} rx="12" ry="8" fill="#c2410c" stroke="#fff7ed" strokeWidth="1.5" />
                   ))}
                   <text x="180" y="192" textAnchor="middle" fill="#0f172a" fontSize="11.5" fontWeight="700">
                     {result.colorNameZh}（Cr₂O₇²⁻ 佔 {formattedState.text}）
@@ -256,12 +271,12 @@ export function SubExpChemicalEquilibrium({
                   <rect x="110" y="48" width="140" height="108" rx="48" fill={result.solutionHex} stroke="#334155" strokeWidth="3" style={{ transition: 'fill 300ms ease' }} />
                   {Array.from({ length: reverseCount }).map((_, idx) => (
                     <g key={`n2o4-${idx}`}>
-                      <circle cx={134 + ((idx * 29) % 88)} cy={72 + ((idx * 23) % 62)} r="6" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" />
-                      <circle cx={143 + ((idx * 29) % 88)} cy={72 + ((idx * 23) % 62)} r="6" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" />
+                      <circle cx={134 + (idx % 3) * 33} cy={72 + Math.floor(idx / 3) * 21} r="6" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" />
+                      <circle cx={143 + (idx % 3) * 33} cy={72 + Math.floor(idx / 3) * 21} r="6" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" />
                     </g>
                   ))}
                   {Array.from({ length: forwardCount }).map((_, idx) => (
-                    <circle key={`no2-${idx}`} cx={138 + ((idx * 31) % 86)} cy={78 + ((idx * 19) % 58)} r="6.5" fill="#9a3412" stroke="#ffedd5" strokeWidth="1.2" />
+                    <circle key={`no2-${idx}`} cx={138 + ((9 - idx) % 3) * 33} cy={72 + Math.floor((9 - idx) / 3) * 21} r="6.5" fill="#9a3412" stroke="#ffedd5" strokeWidth="1.2" />
                   ))}
                   <text x="180" y="192" textAnchor="middle" fill="#0f172a" fontSize="11.5" fontWeight="700">
                     水浴 {no2TempC.toFixed(0)}°C｜{result.colorNameZh}（NO₂ 佔 {formattedState.text}）
@@ -292,12 +307,15 @@ export function SubExpChemicalEquilibrium({
               <line x1={plotMetrics.left} y1={plotMetrics.top} x2={plotMetrics.left} y2={plotMetrics.bottom} stroke="#334155" strokeWidth="1.5" />
               <line x1={plotMetrics.left} y1={plotMetrics.bottom} x2={plotMetrics.right} y2={plotMetrics.bottom} stroke="#334155" strokeWidth="1.5" />
               <line x1={plotMetrics.perturbX} y1={plotMetrics.top} x2={plotMetrics.perturbX} y2={plotMetrics.bottom} stroke="#64748b" strokeWidth="1.5" strokeDasharray="4 3" />
-              <text x={plotMetrics.perturbX + 4} y={plotMetrics.top + 10} fill="#475569" fontSize="9.5" fontWeight="700">t = 2 s 擾動</text>
+              <text x={plotMetrics.perturbX + 4} y={plotMetrics.top + 10} fill="#475569" fontSize="9.5" fontWeight="700">{direction === 'balanced' ? '條件不變' : '2 s 改變條件'}</text>
               <polyline points={plotMetrics.rfPoints} fill="none" stroke="#0284c7" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-              <polyline points={plotMetrics.rrPoints} fill="none" stroke="#ea580c" strokeWidth="2.5" strokeDasharray={result.shiftDirection === 'balanced' ? '5 4' : undefined} strokeLinecap="round" strokeLinejoin="round" />
+              <polyline points={plotMetrics.rrPoints} fill="none" stroke="#ea580c" strokeWidth="2.5" strokeDasharray="5 4" strokeLinecap="round" strokeLinejoin="round" />
+              {[0, 2, 4, 6, 8, 10].map(t => (
+                <text key={t} x={plotMetrics.left + (plotMetrics.right - plotMetrics.left) * t / 10} y={plotMetrics.bottom + 12} textAnchor="middle" fontSize="10">{t}</text>
+              ))}
               <circle cx={plotMetrics.lastX} cy={plotMetrics.lastRfY} r="4" fill="#0284c7" />
               <circle cx={plotMetrics.lastX} cy={plotMetrics.lastRrY} r="3.5" fill="#ea580c" />
-              <text x={(plotMetrics.left + plotMetrics.right) / 2} y="198" textAnchor="middle" fill="#334155" fontSize="10.5" fontWeight="700">反應時間 t (s)</text>
+              <text x={(plotMetrics.left + plotMetrics.right) / 2} y="206" textAnchor="middle" fill="#334155" fontSize="10.5" fontWeight="700">時間 t (s) · 縱軸為相對速率</text>
               <rect x="235" y="18" width="142" height="38" rx="6" fill="#ffffff" stroke="#cbd5e1" />
               <line x1="244" y1="30" x2="264" y2="30" stroke="#0284c7" strokeWidth="3" />
               <text x="270" y="33" fill="#0f172a" fontSize="9.5" fontWeight="700">rf 正反應速率</text>
@@ -315,7 +333,7 @@ export function SubExpChemicalEquilibrium({
             <button
               type="button"
               data-testid="m08-eq-add-acid"
-              onClick={() => setAcidBaseShift((prev) => Math.min(5, Number((prev + 1.5).toFixed(1))))}
+              onClick={() => changeAcid(Math.min(5, acidBaseShift + 1.5))}
               className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-orange-700 bg-orange-50 px-3 text-xs font-bold text-orange-950"
             >
               <Flame className="h-4 w-4 text-orange-700" aria-hidden="true" />
@@ -324,7 +342,7 @@ export function SubExpChemicalEquilibrium({
             <button
               type="button"
               data-testid="m08-eq-add-base"
-              onClick={() => setAcidBaseShift((prev) => Math.max(-5, Number((prev - 1.5).toFixed(1))))}
+              onClick={() => changeAcid(Math.max(-5, acidBaseShift - 1.5))}
               className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-amber-600 bg-amber-50 px-3 text-xs font-bold text-amber-950"
             >
               <Droplets className="h-4 w-4 text-amber-700" aria-hidden="true" />
@@ -339,7 +357,7 @@ export function SubExpChemicalEquilibrium({
                 step={0.5}
                 value={acidBaseShift}
                 data-testid="m08-eq-acid-slider"
-                onChange={(e) => setAcidBaseShift(Number(e.target.value))}
+                onChange={(e) => changeAcid(Number(e.target.value))}
                 className="min-h-[44px] flex-1 accent-teal-700"
               />
               <span data-testid="m08-eq-acid-shift-readout" className="w-11 shrink-0 text-right font-mono text-teal-800">
@@ -349,7 +367,7 @@ export function SubExpChemicalEquilibrium({
             <button
               type="button"
               data-testid="m08-eq-reset-chromate"
-              onClick={() => setAcidBaseShift(0)}
+              onClick={() => { setPreviousAcid(0); setAcidBaseShift(0); }}
               className="inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs font-bold text-slate-800"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
@@ -366,7 +384,7 @@ export function SubExpChemicalEquilibrium({
                     key={preset.tempC}
                     type="button"
                     data-testid={`m08-eq-temp-${preset.tempC}`}
-                    onClick={() => setNo2TempC(preset.tempC)}
+                    onClick={() => changeTemp(preset.tempC)}
                     className={`inline-flex min-h-[44px] min-w-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
                       active ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-slate-50 text-slate-800'
                     }`}
@@ -392,7 +410,7 @@ export function SubExpChemicalEquilibrium({
                 step={1}
                 value={no2TempC}
                 data-testid="m08-eq-temp-slider"
-                onChange={(e) => setNo2TempC(Number(e.target.value))}
+                onChange={(e) => changeTemp(Number(e.target.value))}
                 className="min-h-[44px] flex-1 accent-teal-700"
               />
               <span data-testid="m08-eq-temp-readout" className="w-12 shrink-0 text-right font-mono text-teal-800">

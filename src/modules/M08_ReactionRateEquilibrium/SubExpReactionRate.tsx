@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Flame,
   Gauge,
@@ -50,6 +50,7 @@ export interface SubExpReactionRateObservation {
 
 export interface SubExpReactionRateProps {
   playIntent?: PlayIntentState;
+  onSetPlaying?: (playing: boolean) => void;
   resetCounter?: number;
   onRecordDataPoint?: (point: DataPoint) => void;
   onObservationChange?: (obs: SubExpReactionRateObservation) => void;
@@ -59,6 +60,7 @@ const TEMP_PRESETS_C = [20, 30, 40, 50, 60] as const;
 
 export function SubExpReactionRate({
   playIntent,
+  onSetPlaying,
   resetCounter = 0,
   onRecordDataPoint,
   onObservationChange,
@@ -69,7 +71,10 @@ export function SubExpReactionRate({
   // ① 硫代硫酸鈉 + 鹽酸（溫度與 1/t）
   const [temperatureC, setTemperatureC] = useState<number>(30);
   const [thioElapsedS, setThioElapsedS] = useState<number>(0);
-  const [thioRunning, setThioRunning] = useState<boolean>(false);
+  const [localRunning, setLocalRunning] = useState(false);
+  const setThioRunning = onSetPlaying ?? setLocalRunning;
+  const thioRunning = playIntent?.isPlaying ?? localRunning;
+  const previousStep = useRef(playIntent?.stepCounter);
   const [thioTrials, setThioTrials] = useState<ThiosulfateTrialRecord[]>([]);
 
   // ② 大理岩 + 鹽酸
@@ -86,7 +91,7 @@ export function SubExpReactionRate({
     if (resetCounter > 0) {
       setTemperatureC(30);
       setThioElapsedS(0);
-      setThioRunning(false);
+      setLocalRunning(false);
       setThioTrials([]);
       setMarbleForm('block');
       setMarbleConcM(1.0);
@@ -97,8 +102,7 @@ export function SubExpReactionRate({
     }
   }, [resetCounter]);
 
-  // 播放控時：支援全局 playIntent 或局部碼錶啟動（預設皆為暫停）
-  const isPlayingActive = Boolean(playIntent?.isPlaying) || thioRunning;
+  const isPlayingActive = thioRunning;
 
   useEffect(() => {
     if (!isPlayingActive) return;
@@ -115,12 +119,14 @@ export function SubExpReactionRate({
           Math.min(40, Number((prev + 0.5 * speed).toFixed(2))),
         );
       }
-    }, 150);
+    }, 500);
     return () => window.clearInterval(timer);
   }, [isPlayingActive, playIntent?.speed, scenario]);
 
   useEffect(() => {
-    if (!playIntent?.stepCounter) return;
+    const last = previousStep.current;
+    previousStep.current = playIntent?.stepCounter;
+    if (last === undefined || !playIntent || playIntent.stepCounter <= last) return;
     if (scenario === 'thiosulfate') {
       setThioElapsedS((prev) => Number((prev + 2).toFixed(2)));
     } else if (scenario === 'marble') {
@@ -163,10 +169,11 @@ export function SubExpReactionRate({
 
   // 若硫代硫酸鈉已經完全遮蔽，自動停止碼錶方便記錄
   useEffect(() => {
-    if (thioRunning && thioResult.isCrossObscured) {
+    if (thioResult.isCrossObscured && thioElapsedS !== thioResult.obscureTimeS) setThioElapsedS(thioResult.obscureTimeS);
+    if (scenario === 'thiosulfate' && thioRunning && thioResult.isCrossObscured) {
       setThioRunning(false);
     }
-  }, [thioRunning, thioResult.isCrossObscured]);
+  }, [scenario, setThioRunning, thioRunning, thioResult.isCrossObscured, thioElapsedS, thioResult.obscureTimeS]);
 
   const activeEffectiveCollisionPercent =
     scenario === 'thiosulfate'
@@ -220,13 +227,13 @@ export function SubExpReactionRate({
   const handleFastForwardObscure = () => {
     if (!thioResult.isValid) return;
     setThioRunning(false);
-    setThioElapsedS(Number(thioResult.obscureTimeS.toFixed(2)));
+    setThioElapsedS(thioResult.obscureTimeS);
   };
 
   const handleRecordThiosulfateTrial = () => {
     if (!thioResult.isValid || !thioResult.isCrossObscured) return;
-    const measuredTimeS = Number(thioResult.obscureTimeS.toFixed(2));
-    const reciprocalRatePerS = Number((1 / measuredTimeS).toFixed(4));
+    const measuredTimeS = thioResult.obscureTimeS;
+    const reciprocalRatePerS = 1 / measuredTimeS;
     const trialId = `m08-thio-${temperatureC}-${Date.now()}`;
     setThioElapsedS(measuredTimeS);
     setThioRunning(false);
@@ -293,7 +300,7 @@ export function SubExpReactionRate({
           data-testid="m08-rate-collision-badge"
           className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 font-mono text-sm font-extrabold text-indigo-950"
         >
-          有效碰撞 {activeEffectiveCollisionPercent.toFixed(1)}%
+          {scenario === 'marble' ? '碰撞指數' : '有效碰撞'} {activeEffectiveCollisionPercent.toFixed(1)}{scenario === 'marble' ? '' : '%'}
         </span>
       </div>
 
@@ -334,17 +341,17 @@ export function SubExpReactionRate({
 
             <div className="flex min-h-0 flex-col gap-1 overflow-y-auto rounded-2xl border border-slate-300 bg-white p-2.5 shadow-sm lg:col-span-6">
               <div className="flex items-center justify-between text-xs font-bold text-slate-900">
-                <span>溫度 — 反應速率 (1/t) 關係圖</span>
+                <span>同樣濁度下，時間越短，1/t 越大</span>
                 <span data-testid="m08-thio-slider-status" className="font-mono text-teal-800">{temperatureC}°C · {thioTrials.length} 點</span>
               </div>
               <LivePlotter
                 dataPoints={thioPlotDataPoints}
-                series={[{ key: 'reciprocalRate', label: '反應速率 1/t', color: '#0f766e', unit: 's⁻¹', precision: 4 }]}
+                series={[{ key: 'reciprocalRate', label: '速率指標 1/t', color: '#0f766e', unit: 's⁻¹', precision: 4 }]}
                 xLabel="反應溫度 T"
                 xUnit="°C"
                 xPrecision={0}
                 yLabel="1/t (s⁻¹)"
-                defaultShowTrendline={true}
+                defaultShowTrendline={false}
                 emptyTitle="等待採集不同溫度下的 1/t 數據"
                 emptyHint="切換溫度並點「推進至遮蔽」→「記錄 1/t」"
               />
@@ -386,13 +393,13 @@ export function SubExpReactionRate({
               <button
                 type="button"
                 data-testid="m08-thio-stopwatch-toggle"
-                onClick={() => setThioRunning((prev) => !prev)}
+                onClick={() => { if (thioResult.isCrossObscured) setThioElapsedS(0); setThioRunning(!thioRunning); }}
                 className={`inline-flex min-h-[44px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
                   thioRunning ? 'border-amber-700 bg-amber-700 text-white' : 'border-teal-700 bg-teal-700 text-white'
                 }`}
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{thioRunning ? '暫停' : '計時'}</span>
+                <span>{thioRunning ? '暫停' : thioResult.isCrossObscured ? '再測' : '計時'}</span>
               </button>
               <button
                 type="button"

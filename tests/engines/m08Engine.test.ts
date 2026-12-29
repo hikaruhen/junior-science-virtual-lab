@@ -13,7 +13,33 @@ import {
   simulateEquilibriumRateCurve,
 } from '../../src/modules/M08_ReactionRateEquilibrium/m08Engine';
 
+import { createInitialM08MissionState, evaluateM08Mission } from '../../src/modules/M08_ReactionRateEquilibrium/m08Missions';
+
 describe('m08Engine', () => {
+  it('preserves charge and distinguishes one mL on either side of equivalence', () => {
+    for (const baseVolumeMl of [19,20,21]) {
+      const {ionCounts} = evaluateNeutralizationExperiment({acidVolumeMl:20,baseVolumeMl});
+      expect(ionCounts.netCharge).toBe(0);
+      expect(ionCounts.hPlus - ionCounts.ohMinus).toBe(20 - baseVolumeMl);
+    }
+  });
+
+  it('records the exact threshold at every slider temperature', () => {
+    for(let temperatureC = 15; temperatureC <= 65; temperatureC++) {
+      const {obscureTimeS} = evaluateThiosulfateObscuration({temperatureC,elapsedTimeS:0});
+      expect(evaluateThiosulfateObscuration({temperatureC,elapsedTimeS:obscureTimeS}).isCrossObscured).toBe(true);
+      expect(buildThiosulfatePlotDataPoint('sample',temperatureC,obscureTimeS).t).toBe(temperatureC);
+    }
+  });
+
+  it('rejects a third point with inconsistent reciprocal time', () => {
+    const state = createInitialM08MissionState();
+    state.t2RateTrendChoice = 'higher_temp_faster';
+    state.t2Trials = [20,40,60].map(temperatureC => ({
+      id:String(temperatureC), temperatureC, timeS:10, reciprocalRatePerS:temperatureC === 60 ? 0 : 0.1
+    }));
+    expect(evaluateM08Mission('M08-T2',state).passed).toBe(false);
+  });
   it('classifies electrolytes, weak electrolytes, non-electrolytes, and solid NaCl while maintaining strict electroneutrality', () => {
     for (const spec of CONDUCTIVITY_SPECIMENS) {
       const res = evaluateConductivitySpecimen(spec.id, true);
