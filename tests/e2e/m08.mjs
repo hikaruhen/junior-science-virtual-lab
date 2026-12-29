@@ -79,24 +79,35 @@ async function verify(browser, url, width, height) {
   await id('m08-module-root').waitFor();
   assert.equal(await id('macro-canvas-stage').getAttribute('data-canvas-theme'), 'light');
   assert.equal(await id('playback-toggle').isVisible(), false);
-  await press('m08-specimen-cacl2_aq');
+  await press('m08-cond-power-toggle','m08-specimen-cacl2_aq');
   await check('m08-cond-electroneutrality', /4 × .*2.*8 × .*1.*= 0/);
   await micro('dissociation');
   await press('m08-specimen-nacl_solid');
   await check('m08-cond-ph-readout', /—/);
   await check('m08-cond-bulb-badge', /不導電|不亮/);
   await micro('thermal');
-  await press('m08-sub1-tab-neutralization','m08-neut-add-10');
+  await press('m08-sub1-tab-neutralization','pipette','m08-neut-ind-phenolphthalein','drop','shake');
   assert.ok(await id('m08-neut-evaporate').isDisabled());
-  await press('m08-neut-add-10');
+  await check('m08-neut-volume-text',/0.05/)
+  await press('m08-neut-reset','pipette','m08-neut-ind-phenolphthalein','flow')
+  await page.waitForFunction(()=>document.querySelector('[data-testid="m08-neutralization-svg"]').textContent.includes('差值 19.'))
+  await press('flow','shake')
+  const volume=async()=>Number((await id('m08-neut-volume-text').innerText()).match(/[0-9.]+/)[0])
+  const remaining=Math.round((20-await volume())*20)
+  assert.ok(remaining>=0&&remaining<=20)
+  for(let i=0;i<remaining;i++)await press('drop')
+  if(remaining)await press('shake')
   await check('m08-neut-status-badge', /恰好完全中和/);
   await check('m08-neut-ph', /7.00/);
   await press('m08-neut-record','drawer-tab-data');
   await check('data-point-count', /1 筆數據點/);
   await close();
-  if (width === 1024) await shot('neutralization');
+  await shot('neutralization');
   await press('m08-neut-evaporate');
   await check('m08-neut-crystal-text', /純白食鹽晶體/);
+  await press('m08-neut-evaporate','drop','shake')
+  await check('m08-neutralization-svg',/紅色保留/)
+  assert.ok(await id('m08-neut-evaporate').isDisabled())
   await press('m08-sub1-tab-conductivity','m08-cond-source-unknown');
   for (const [i, category] of ['acidic_electrolyte','basic_electrolyte','neutral_electrolyte','non_electrolyte','non_electrolyte'].entries()) {
     await press('m08-unknown-beaker-unknown_' + 'abcde'[i]);
@@ -124,7 +135,19 @@ async function verify(browser, url, width, height) {
   await check('live-plotter-svg', /反應溫度 T.*°C/);
   await micro('reaction',60);
   await shot('rate');
-  await press('m08-rate-tab-marble','m08-marble-form-powder','m08-marble-conc-2','m08-rate-tab-h2o2','m08-h2o2-catalyst-toggle');
+  await press('m08-rate-tab-marble','m08-marble-form-powder','m08-marble-conc-2')
+  for(const [tab,gas] of [['marble','CO₂'],['peroxide','O₂']]){
+    if(tab==='peroxide')await press('m08-rate-tab-h2o2')
+    const bottles=page.locator('button').filter({hasText:gas+' 集氣量'})
+    assert.equal(await bottles.count(),tab==='marble'?3:2)
+    await bottles.last()[touch?'tap':'click']()
+    await page.waitForTimeout(1100)
+    const readings=await bottles.evaluateAll(items=>items.map(el=>parseFloat(el.querySelectorAll('text')[2].textContent)))
+    assert.ok(readings.at(-1)>readings[0],String(readings))
+    if(width===1024)await shot(tab)
+    await press('playback-toggle')
+  }
+  await press('m08-rate-tab-h2o2','m08-h2o2-catalyst-toggle');
   await micro('reaction',25);
   await press('m08-rate-tab-thiosulfate');
   await submit(2,false,'higher_temp_slower');
@@ -133,6 +156,7 @@ async function verify(browser, url, width, height) {
   await check('m08-eq-shift-badge', /向左移動/);
   await press('m08-eq-temp-60');
   await check('m08-eq-color-badge', /深紅棕色/);
+  if(width===768)await shot('bath')
   await micro('reaction',60);
   await submit(3,false,'forward');
   await press('m08-eq-sys-chromate','m08-eq-add-acid','m08-eq-add-acid','m08-eq-add-base');

@@ -251,3 +251,12 @@ describe('m08Engine', () => {
     expect(Math.abs(last.rf - last.rr)).toBeLessThan(0.02);
   });
 });
+
+it('separates the phenolphthalein endpoint from equal amounts at one-drop resolution', () => {
+  for (const baseVolumeMl of [19.95,20,20.05]) {
+    const {thermal} = evaluateNeutralizationExperiment({acidVolumeMl:20,baseVolumeMl})
+    expect(thermal.isAtEquivalence).toBe(baseVolumeMl===20)
+    expect(thermal.phAnalysis.phenolphthalein?.colorKey==='colorless').toBe(baseVolumeMl<=20)
+    expect(thermal.phAnalysis.pH).toBeCloseTo(baseVolumeMl===20?7:baseVolumeMl<20?2.903:11.096,2)
+  }
+})

@@ -171,9 +171,6 @@ export function SubExpChemicalEquilibrium({
     };
   }, [rateCurve]);
 
-  const forwardCount = Math.round(result.forwardRatio01 * 10);
-  const reverseCount = 10 - forwardCount;
-  const formattedState = formatPhysicalState(result.state);
 
   return (
     <div data-testid="m08-sub3-equilibrium" className="flex flex-1 min-h-0 flex-col gap-1.5 overflow-hidden">
@@ -251,38 +248,30 @@ export function SubExpChemicalEquilibrium({
               role="img"
               aria-label={systemId === 'chromate_dichromate' ? '鉻酸鉀與二鉻酸鉀溶液顏色平衡示意圖' : 'N₂O₄ 與 NO₂ 密封玻璃管水浴變色平衡示意圖'}
             >
-              {systemId === 'chromate_dichromate' ? (
-                <g>
-                  <rect x="75" y="44" width="210" height="122" rx="8" fill={result.solutionHex} style={{ transition: 'fill 300ms ease' }} />
-                  <path d="M 72 32 L 72 162 Q 72 170 80 170 L 280 170 Q 288 170 288 162 L 288 32" fill="none" stroke="#334155" strokeWidth="3" />
-                  {Array.from({ length: reverseCount }).map((_, idx) => (
-                    <circle key={`cro4-${idx}`} cx={100 + (idx % 5) * 40} cy={79 + Math.floor(idx / 5) * 48} r="9" fill="#fef08a" stroke="#a16207" strokeWidth="1.5" />
-                  ))}
-                  {Array.from({ length: forwardCount }).map((_, idx) => (
-                    <ellipse key={`cr2o7-${idx}`} cx={260 - (idx % 5) * 40} cy={127 - Math.floor(idx / 5) * 48} rx="12" ry="8" fill="#c2410c" stroke="#fff7ed" strokeWidth="1.5" />
-                  ))}
-                  <text x="180" y="192" textAnchor="middle" fill="#0f172a" fontSize="11.5" fontWeight="700">
-                    {result.colorNameZh}（Cr₂O₇²⁻ 佔 {formattedState.text}）
-                  </text>
+              {[false,true].map(current=>{
+                const acid=systemId==='chromate_dichromate'
+                const sample=current?result:acid?evaluateChromateEquilibrium({acidBaseShift:previousAcid}):evaluateNo2N2o4Equilibrium(previousTemp)
+                const temp=current?no2TempC:previousTemp
+                return <g key={String(current)} transform={current?'translate(220 0)':'translate(46 0)'}>
+                  <text x="46" y="20" textAnchor="middle" fontWeight="bold" fontSize="14">{current?'新平衡':'變動前'}</text>
+                  {!acid&&<rect x="-20" y="78" width="132" height="92" rx="10" fill={temp<20?'#bde5ff':temp>35?'#fecaca':'#e2e8f0'} stroke="#64849b"/>}
+                  <rect x="10" y="46" width="72" height="110" rx={acid?6:28} fill={sample.solutionHex} style={{transition:'fill 1.4s'}}/>
+                  <path d={acid?'M8 38V150Q8 158 16 158H76Q84 158 84 150V38':'M8 70Q8 44 46 44Q84 44 84 70V132Q84 158 46 158Q8 158 8 132Z'} fill="none" stroke="#3d5b70" strokeWidth="3"/>
+                  <path d="M20 65V131" stroke="white" strokeWidth="6" opacity=".55"/>
+                  <text x="46" y="189" textAnchor="middle" fontSize="13">{acid?'Cr₂O₇²⁻':temp+'°C · NO₂'} {formatPhysicalState(sample.state).text}</text>
                 </g>
-              ) : (
-                <g>
-                  <rect x="48" y="34" width="264" height="136" rx="12" fill={no2TempC <= 15 ? '#e0f2fe' : no2TempC >= 40 ? '#fee2e2' : '#f1f5f9'} stroke="#64748b" strokeWidth="2" style={{ transition: 'fill 300ms ease' }} />
-                  <rect x="110" y="48" width="140" height="108" rx="48" fill={result.solutionHex} stroke="#334155" strokeWidth="3" style={{ transition: 'fill 300ms ease' }} />
-                  {Array.from({ length: reverseCount }).map((_, idx) => (
-                    <g key={`n2o4-${idx}`}>
-                      <circle cx={134 + (idx % 3) * 33} cy={72 + Math.floor(idx / 3) * 21} r="6" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" />
-                      <circle cx={143 + (idx % 3) * 33} cy={72 + Math.floor(idx / 3) * 21} r="6" fill="#f8fafc" stroke="#475569" strokeWidth="1.5" />
-                    </g>
-                  ))}
-                  {Array.from({ length: forwardCount }).map((_, idx) => (
-                    <circle key={`no2-${idx}`} cx={138 + ((9 - idx) % 3) * 33} cy={72 + Math.floor((9 - idx) / 3) * 21} r="6.5" fill="#9a3412" stroke="#ffedd5" strokeWidth="1.2" />
-                  ))}
-                  <text x="180" y="192" textAnchor="middle" fill="#0f172a" fontSize="11.5" fontWeight="700">
-                    水浴 {no2TempC.toFixed(0)}°C｜{result.colorNameZh}（NO₂ 佔 {formattedState.text}）
-                  </text>
-                </g>
-              )}
+              })}
+              {systemId!=='chromate_dichromate'&&NO2_TEMP_PRESETS.map(({tempC},i)=><g key={tempC} transform={`translate(150 ${12+i*60})`} onClick={()=>changeTemp(tempC)} style={{cursor:'pointer'}}>
+                <rect width="56" height="52" rx="8" fill={['#bde5ff','#e2e8f0','#fecaca'][i]} stroke={tempC===no2TempC?'#186477':'white'} strokeWidth="2"/>
+                <text x="28" y="32" textAnchor="middle" fontSize="14" fontWeight="bold">{tempC}°C</text>
+              </g>)}
+              {systemId==='chromate_dichromate'&&[1,-1].map(sign=><g key={sign} transform={`translate(${sign>0?192:316} 24)`} style={{cursor:'pointer'}} onClick={()=>changeAcid(Math.max(-5,Math.min(5,acidBaseShift+sign*1.5)))}>
+                <rect x="-5" y="-10" width="52" height="95" fill="transparent"/>
+                <path d="M15 22V56L21 70L27 56V22" fill="#d5effa" stroke="#406579"/>
+                <rect width="42" height="28" rx="9" fill={sign>0?'#bb4726':'#1366ab'}/>
+                <text x="21" y="20" textAnchor="middle" fill="white">{sign>0?'酸':'鹼'}</text>
+                {delta*sign>0&&<circle key={acidBaseShift} cx="21" cy="70" r="4" fill="#299ad6"><animate attributeName="cx" to={sign>0?65:-50} dur=".5s"/><animate attributeName="cy" to="93" dur=".5s"/><set attributeName="opacity" to="0" begin=".5s"/></circle>}
+              </g>)}
             </svg>
           </div>
 
@@ -348,22 +337,7 @@ export function SubExpChemicalEquilibrium({
               <Droplets className="h-4 w-4 text-amber-700" aria-hidden="true" />
               <span>加鹼 OH⁻</span>
             </button>
-            <label className="flex min-w-[180px] flex-1 items-center gap-2 text-xs font-bold text-slate-800">
-              <span className="shrink-0">酸鹼調控</span>
-              <input
-                type="range"
-                min={-5}
-                max={5}
-                step={0.5}
-                value={acidBaseShift}
-                data-testid="m08-eq-acid-slider"
-                onChange={(e) => changeAcid(Number(e.target.value))}
-                className="min-h-[44px] flex-1 accent-teal-700"
-              />
-              <span data-testid="m08-eq-acid-shift-readout" className="w-11 shrink-0 text-right font-mono text-teal-800">
-                {acidBaseShift > 0 ? `+${acidBaseShift.toFixed(1)}` : acidBaseShift.toFixed(1)}
-              </span>
-            </label>
+
             <button
               type="button"
               data-testid="m08-eq-reset-chromate"
@@ -401,22 +375,7 @@ export function SubExpChemicalEquilibrium({
                 );
               })}
             </div>
-            <label className="flex min-w-[180px] flex-1 items-center gap-2 text-xs font-bold text-slate-800">
-              <span className="shrink-0">水浴溫度</span>
-              <input
-                type="range"
-                min={0}
-                max={80}
-                step={1}
-                value={no2TempC}
-                data-testid="m08-eq-temp-slider"
-                onChange={(e) => changeTemp(Number(e.target.value))}
-                className="min-h-[44px] flex-1 accent-teal-700"
-              />
-              <span data-testid="m08-eq-temp-readout" className="w-12 shrink-0 text-right font-mono text-teal-800">
-                {no2TempC.toFixed(0)}°C
-              </span>
-            </label>
+
           </>
         )}
       </div>
