@@ -5,10 +5,19 @@ const voltmeterResistance=range=>1000*range;
 const lampCoefficient=.25*Math.sqrt(7)/6,protectionResistance=.01;
 const lampCurrent=v=>lampCoefficient*v/Math.sqrt(1+Math.abs(v));
 const lampSlope=v=>lampCoefficient*(1+Math.abs(v)/2)/Math.pow(1+Math.abs(v),1.5);
-// Red LED teaching fit: 1.9 V at 10 mA, ~2.045 V at 20 mA. C1 piecewise nonlinear curve,
-// not a fixed resistance; finite reverse leakage. Beyond ratings is damage territory, not a calibrated IV prediction.
-const ledCurrent=v=>1e-7*v+(v>1.55?(v-1.55)**2*(.01/.35**2):0);
-const ledSlope=v=>1e-7+(v>1.55?2*(v-1.55)*(.01/.35**2):0);
+// Teaching module: nonlinear junction in series with a 330 ohm ballast.
+// Solve v = 1.25 + u + R*k*u^2 for junction overdrive u, rationalized near zero.
+const ledR=330, ledK=.01/.35**2;
+function ledOverdrive(v){
+ const d=Math.max(0,v-1.25);
+ return 2*d/(1+Math.sqrt(1+4*ledR*ledK*d));
+}
+const ledCurrent=v=>1e-7*v+ledK*ledOverdrive(v)**2;
+function ledSlope(v){
+ const g=2*ledK*ledOverdrive(v);
+ return 1e-7+g/(1+ledR*g);
+}
+const ledLight=i=>Math.sqrt(Math.max(0,Math.min(1,(i-1e-6)/.02)));
 const norm=t=>{const [id,end]=t.split(':');return id+':'+(end.startsWith('p')?'p':end)};
 // Rank-revealing elimination: free ideal branch currents are allowed, never
 // silently returned as a measured current. A representative solution drives animation.
@@ -75,5 +84,5 @@ function solveCircuit(parts,inputWires){
  if(parts.some(p=>p.type==='switch'&&!p.closed))warnings.push('有開關斷開，該支路可能不導通。');
  return {meters,currents,voltages,warnings,diagnostics,indeterminateCurrents,sharedSourceCurrents,sourceSharingModel:sharedSourceCurrents.length?'equal-cell-zero-resistance-limit':null,error:null,affected:[]};
 }
-const api={solveCircuit,lampCurrent,ledCurrent,ledSlope,voltmeterResistance,protectionResistance};if(typeof module!=='undefined')module.exports=api;else Object.assign(root,api);
+const api={solveCircuit,lampCurrent,ledCurrent,ledSlope,ledLight,voltmeterResistance,protectionResistance};if(typeof module!=='undefined')module.exports=api;else Object.assign(root,api);
 })(typeof window==='undefined'?globalThis:window);
