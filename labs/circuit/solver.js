@@ -37,6 +37,8 @@ function solveRheostats(parts,wires){const rs=parts.filter(p=>p.type==='rheostat
  return r;
 }
 function solveCircuit(parts,inputWires){
+ // Ideal graphite core, with temperature and contact resistance held constant.
+ if(parts.some(p=>p.type==='pencil'))parts=parts.map(p=>p.type==='pencil'?{...p,type:'resistor'}:p);
  if(parts.some(p=>p.type==='rheostat'))return solveRheostats(parts,inputWires);
  const fail=(code,error,affected=[])=>({error,code,affected,protection:'global',summary:'全場保護暫停：'+error,meters:{},currents:{},voltages:{},warnings:[],diagnostics:[],indeterminateCurrents:[]});
  if(new Set(parts.map(p=>p.id)).size!==parts.length)return fail('invalid','元件識別重複');
