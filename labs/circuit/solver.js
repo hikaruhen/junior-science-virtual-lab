@@ -5,17 +5,16 @@ const voltmeterResistance=range=>1000*range;
 const lampCoefficient=.25*Math.sqrt(7)/6,protectionResistance=.01;
 const lampCurrent=v=>lampCoefficient*v/Math.sqrt(1+Math.abs(v));
 const lampSlope=v=>lampCoefficient*(1+Math.abs(v)/2)/Math.pow(1+Math.abs(v),1.5);
-// Teaching module: nonlinear junction in series with a 330 ohm ballast.
-// Solve v = 1.25 + u + R*k*u^2 for junction overdrive u, rationalized near zero.
-const ledR=330, ledK=.01/.35**2;
-function ledOverdrive(v){
- const d=Math.max(0,v-1.25);
- return 2*d/(1+Math.sqrt(1+4*ledR*ledK*d));
-}
-const ledCurrent=v=>1e-7*v+ledK*ledOverdrive(v)**2;
-function ledSlope(v){
- const g=2*ledK*ledOverdrive(v);
- return 1e-7+g/(1+ledR*g);
+// Junction curve and its exact series combination. v = vj + R * I(vj).
+const ledK=.01/.35**2, ledLeak=1e-7, ledKnee=1.55;
+const ledCurrent=vj=>ledLeak*vj+ledK*Math.max(0,vj-ledKnee)**2;
+const ledSlope=vj=>ledLeak+2*ledK*Math.max(0,vj-ledKnee);
+function ledBranch(v,p){
+ const r=p.bareLed?0:330, a=1+r*ledLeak, d=v-a*ledKnee;
+ // Positive root in junction overdrive, rationalized near the knee.
+ const vj=d<=0?v/a:ledKnee+2*d/(a+Math.sqrt(a*a+4*r*ledK*d));
+ const g=ledSlope(vj);
+ return {junction:vj,current:ledCurrent(vj),slope:g/(1+r*g)};
 }
 const ledLight=i=>Math.sqrt(Math.max(0,Math.min(1,(i-1e-6)/.02)));
 const norm=t=>{const [id,end]=t.split(':');return id+':'+(end.startsWith('p')?'p':end)};
@@ -70,19 +69,22 @@ function solveCircuit(parts,inputWires){
  let x=Array(N).fill(0),uncertain=new Set(),originalUncertain=new Set(),converged=false;const sourceIndices=ideal.flatMap((p,i)=>p.type==='battery'?[unknown.length+i]:[]);
  for(let iteration=0;iteration<100;iteration++){
  const A=Array.from({length:N},()=>Array(N+1).fill(0)),add=(a,b,v)=>{if(a!==undefined&&b!==undefined)A[a][b]+=v},rhs=(a,v)=>{if(a!==undefined)A[a][N]+=v};
- for(const p of active){const a=idx[find(p.id+':p')],b=idx[find(p.id+':n')];if(['resistor','lamp','led','voltmeter','fuse','breaker'].includes(p.type)){const v=at(x,p.id+':p')-at(x,p.id+':n'),g=p.type==='led'?ledSlope(v):p.type==='lamp'?lampSlope(v):1/(p.type==='voltmeter'?voltmeterResistance(ranges[p.id]):['fuse','breaker'].includes(p.type)?protectionResistance:p.value),j=p.type==='led'?ledCurrent(v)-g*v:p.type==='lamp'?lampCurrent(v)-g*v:0;add(a,a,g);add(b,b,g);add(a,b,-g);add(b,a,-g);rhs(a,-j);rhs(b,j)}}
+ for(const p of active){const a=idx[find(p.id+':p')],b=idx[find(p.id+':n')];if(['resistor','lamp','led','voltmeter','fuse','breaker'].includes(p.type)){const v=at(x,p.id+':p')-at(x,p.id+':n'),led=p.type==='led'?ledBranch(v,p):null,g=led?led.slope:p.type==='lamp'?lampSlope(v):1/(p.type==='voltmeter'?voltmeterResistance(ranges[p.id]):['fuse','breaker'].includes(p.type)?protectionResistance:p.value),j=led?led.current-g*v:p.type==='lamp'?lampCurrent(v)-g*v:0;add(a,a,g);add(b,b,g);add(a,b,-g);add(b,a,-g);rhs(a,-j);rhs(b,j)}}
  ideal.forEach((p,i)=>{const k=unknown.length+i,a=idx[find(p.id+':p')],b=idx[find(p.id+':n')];add(a,k,1);add(b,k,-1);add(k,a,1);add(k,b,-1);A[k][N]=p.type==='battery'?p.value:0});
  const linear=rankSolve(A,sourceIndices);if(!linear)return fail('inconsistent','電路限制互相衝突，請檢查電源接法。',ideal.map(p=>p.id));const next=linear.x;if(next.some(v=>!Number.isFinite(v)))return fail('numeric','無法取得有限讀值，請檢查接線。');const change=next.reduce((d,v,i)=>Math.max(d,Math.abs(v-x[i])),0);x=next;uncertain=linear.uncertain;originalUncertain=linear.originalUncertain;if(change<1e-9){converged=true;break}}
  if(!converged)return fail('convergence','非線性求解尚未收斂，請簡化接線。');
- const meters={},currents={},voltages={},warnings=[],diagnostics=[],indeterminateCurrents=[],sharedSourceCurrents=[];
- for(const p of parts){const same=groups[find(p.id+':p')]===groups[find(p.id+':n')],v=same?at(x,p.id+':p')-at(x,p.id+':n'):null,i=ideal.indexOf(p),ambiguous=i>=0&&uncertain.has(unknown.length+i);voltages[p.id]=v;currents[p.id]=i>=0?x[unknown.length+i]:p.type==='resistor'?v/p.value:p.type==='voltmeter'?v/voltmeterResistance(ranges[p.id]):['fuse','breaker'].includes(p.type)&&p.closed&&!p.tripped&&!p.damage?v/protectionResistance:p.type==='led'?ledCurrent(v):p.type==='lamp'?lampCurrent(v):0;if(ambiguous)indeterminateCurrents.push(p.id);if(p.type==='battery'&&i>=0&&originalUncertain.has(unknown.length+i))sharedSourceCurrents.push(p.id);
+ const ledJunctions={},meters={},currents={},voltages={},warnings=[],diagnostics=[],indeterminateCurrents=[],sharedSourceCurrents=[];
+ for(const p of parts){const same=groups[find(p.id+':p')]===groups[find(p.id+':n')],v=same?at(x,p.id+':p')-at(x,p.id+':n'):null,i=ideal.indexOf(p),ambiguous=i>=0&&uncertain.has(unknown.length+i);voltages[p.id]=v;
+ const led=p.type==='led'&&v!=null?ledBranch(v,p):null;
+ if(led)ledJunctions[p.id]=led.junction;
+ currents[p.id]=i>=0?x[unknown.length+i]:p.type==='resistor'?v/p.value:p.type==='voltmeter'?v/voltmeterResistance(ranges[p.id]):['fuse','breaker'].includes(p.type)&&p.closed&&!p.tripped&&!p.damage?v/protectionResistance:led?led.current:p.type==='lamp'?lampCurrent(v):0;if(ambiguous)indeterminateCurrents.push(p.id);if(p.type==='battery'&&i>=0&&originalUncertain.has(unknown.length+i))sharedSourceCurrents.push(p.id);
  if(p.type==='ammeter'||p.type==='voltmeter')meters[p.id]={value:p.type==='ammeter'?(ambiguous?null:currents[p.id]):v,floating:!same,indeterminate:p.type==='ammeter'&&ambiguous,range:ranges[p.id],port:used[p.id],assumedSourceSharing:p.type==='ammeter'&&i>=0&&originalUncertain.has(unknown.length+i)&&!ambiguous,...(p.type==='voltmeter'?{inputResistance:voltmeterResistance(ranges[p.id]),branchI:currents[p.id]}:{})};
  if(['lamp','resistor'].includes(p.type)&&Math.abs(v??1)<1e-8){const path=route(p.id+':p',p.id+':n');if(path&&path.keys.length&&!path.keys.some(key=>parts.some(q=>q.id===key&&q.type==='battery')))diagnostics.push({code:'bypassed',parts:[p.id],paths:path.keys,label:(p.label|| (p.type==='lamp'?'燈泡':'電阻'))+'被旁路'})}}
  if(sharedSourceCurrents.length)diagnostics.push({code:'source-sharing',parts:sharedSourceCurrents,paths:[],label:'相容電源採同電池極小內阻的理想極限分流示意。'});
  if(indeterminateCurrents.length)diagnostics.push({code:'ideal-sharing',parts:indeterminateCurrents,paths:[],label:'零阻支流分配為示意；安培計不唯一時標「未定」'});
  if(!parts.some(p=>p.type==='battery'))diagnostics.unshift({code:'no-source',parts:[],paths:[],label:'無電源：不會持續流動'});
  if(parts.some(p=>p.type==='switch'&&!p.closed))warnings.push('有開關斷開，該支路可能不導通。');
- return {meters,currents,voltages,warnings,diagnostics,indeterminateCurrents,sharedSourceCurrents,sourceSharingModel:sharedSourceCurrents.length?'equal-cell-zero-resistance-limit':null,error:null,affected:[]};
+ return {ledJunctions,meters,currents,voltages,warnings,diagnostics,indeterminateCurrents,sharedSourceCurrents,sourceSharingModel:sharedSourceCurrents.length?'equal-cell-zero-resistance-limit':null,error:null,affected:[]};
 }
-const api={solveCircuit,lampCurrent,ledCurrent,ledSlope,ledLight,voltmeterResistance,protectionResistance};if(typeof module!=='undefined')module.exports=api;else Object.assign(root,api);
+const api={solveCircuit,lampCurrent,ledCurrent,ledSlope,ledBranch,ledLight,voltmeterResistance,protectionResistance};if(typeof module!=='undefined')module.exports=api;else Object.assign(root,api);
 })(typeof window==='undefined'?globalThis:window);
