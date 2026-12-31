@@ -13,7 +13,7 @@ function centerPresetInWorld(){const b=visibleCircuitBounds();if(!b)return;const
 function pos(p){let u=p.u,v=p.v;if(p.parallelLayout&&!p.user&&!world.portrait){const map={c2:[.38,.02],c3:[.52,.74],c4:[.52,1.66],c5:[.98,.74],c6:[.98,1.66],c7:[0,.74],c8:[0,1.66]},at=map[p.id];if(at)[u,v]=at}return{x:30+u*((p.user?world.w:1000)-(p.type==='junction'?60:220)),y:85+v*((p.user?world.h:450)-245)}}
 function baseSize(p){return {w:p.type==='rheostat'?320:meter(p)?240:p.type==='junction'?0:160,h:p.type==='rheostat'?180:meter(p)?190:110}}
 // Keep drawing coordinates and enlarged dials unchanged. Scale only the workbench body.
-function bodyScale(p){return (meter(p)||p.type==='rheostat') ? 0.8 : 1}
+function bodyScale(p){return (meter(p)||p.type==='rheostat') ? 160/baseSize(p).w : 1}
 function size(p){const b=baseSize(p),k=bodyScale(p),z={w:b.w*k,h:b.h*k};return (p.angle||0)%180?{w:z.h,h:z.w}:z}
 function bodyPoint(p,t){const q=pos(p),b=baseSize(p),z=size(p),a=(p.angle||0)*Math.PI/180,c=Math.round(Math.cos(a)),sn=Math.round(Math.sin(a)),k=bodyScale(p),x=(t.x-b.w/2)*k,y=(t.y-b.h/2)*k;return{x:q.x+z.w/2+x*c-y*sn,y:q.y+z.h/2+x*sn+y*c}}
 function bodyTransform(p){const b=baseSize(p),z=size(p);return `translate(${z.w/2} ${z.h/2}) rotate(${p.angle||0}) scale(${bodyScale(p)}) translate(${-b.w/2} ${-b.h/2})`}
